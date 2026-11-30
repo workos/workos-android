@@ -2,9 +2,25 @@
 package com.workos.android.helpers
 
 import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.jwk.Curve
+import com.nimbusds.jose.jwk.ECKey
+import com.nimbusds.jose.jwk.JWK
+import com.nimbusds.jose.jwk.JWKSet
+import com.nimbusds.jose.jwk.KeyUse
+import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.source.JWKSetCacheRefreshEvaluator
+import com.nimbusds.jose.jwk.source.JWKSetParseException
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException
+import com.nimbusds.jose.jwk.source.JWKSetSource
+import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder
+import com.nimbusds.jose.proc.JWSKeySelector
 import com.nimbusds.jose.proc.JWSVerificationKeySelector
 import com.nimbusds.jose.proc.SecurityContext
+import com.nimbusds.jose.util.DefaultResourceRetriever
+import com.nimbusds.jose.util.JSONObjectUtils
+import com.nimbusds.jose.util.ResourceRetriever
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import com.nimbusds.jwt.proc.DefaultJWTProcessor
@@ -26,7 +42,10 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.IOException
 import java.net.URL
+import java.security.Key
+import java.text.ParseException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Shortest cookie password Iron's key derivation accepts. */
@@ -174,7 +193,7 @@ public sealed class RefreshSessionResult {
 }
 
 /**
- * Verifies an access token's RS256 signature and expiry.
+ * Verifies an access token's RS256 or ES256 signature and expiry.
  *
  * Injectable so tests can verify against a locally generated key pair instead of
  * reaching the network. Production callers get [JwksVerifier], which fetches and
@@ -190,6 +209,9 @@ internal interface JwtVerifier {
  * Nimbus's `JWKSourceBuilder` caches the fetched key set and handles rotation, but
  * only for the lifetime of the source — so the source has to outlive the request
  * that created it, or every `authenticate()` would refetch the JWKS.
+ *
+ * When no key agrees with a token, Nimbus gets the JWKS again. The rate limit of
+ * Nimbus is two JWKS requests in each period of 30 seconds.
  */
 private object Jwks {
     private val processors = ConcurrentHashMap<String, DefaultJWTProcessor<SecurityContext>>()
@@ -200,15 +222,136 @@ private object Jwks {
     ): DefaultJWTProcessor<SecurityContext> =
         processors.computeIfAbsent("$baseUrl|$clientId") {
             val url = URL("${baseUrl.trimEnd('/')}/sso/jwks/$clientId")
-            val source = JWKSourceBuilder.create<SecurityContext>(url).build()
+            // The retriever and the limits that `JWKSourceBuilder.create(url)` uses.
+            val retriever =
+                DefaultResourceRetriever(
+                    JWKSourceBuilder.DEFAULT_HTTP_CONNECT_TIMEOUT,
+                    JWKSourceBuilder.DEFAULT_HTTP_READ_TIMEOUT,
+                    JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT,
+                )
+            val source = JWKSourceBuilder.create<SecurityContext>(UsableKeysSource(url, retriever)).build()
             DefaultJWTProcessor<SecurityContext>().apply {
-                jwsKeySelector = JWSVerificationKeySelector(JWSAlgorithm.RS256, source)
+                jwsKeySelector = AccessTokenKeySelector(source)
             }
         }
 }
 
 /**
+ * Reads the JWKS document as raw JSON and keeps each key that Nimbus can parse.
+ *
+ * `JWKSet.parse` rejects the full document when one key is malformed. Examples
+ * are an EC key without coordinates and an EC key on a curve that Nimbus does not
+ * know. A key that this SDK cannot use must not stop verification with the other
+ * keys. Thus this source parses each key alone and ignores a key that fails. When
+ * the token names an ignored key, no key is available and the token is invalid.
+ */
+private class UsableKeysSource(
+    private val url: URL,
+    private val retriever: ResourceRetriever,
+) : JWKSetSource<SecurityContext> {
+    override fun getJWKSet(
+        refreshEvaluator: JWKSetCacheRefreshEvaluator?,
+        currentTime: Long,
+        context: SecurityContext?,
+    ): JWKSet {
+        val document =
+            try {
+                retriever.retrieveResource(url).content
+            } catch (e: IOException) {
+                throw JWKSetRetrievalException("Couldn't retrieve JWK set from URL: ${e.message}", e)
+            }
+        return try {
+            val entries =
+                JSONObjectUtils.getJSONArray(JSONObjectUtils.parse(document), "keys")
+                    ?: throw ParseException("Missing required \"keys\" member", 0)
+            JWKSet(entries.mapNotNull { parseKeyOrNull(it) })
+        } catch (e: Exception) {
+            // Not a JSON object, or no `keys` array. An error page must not pass
+            // as an empty key set.
+            throw JWKSetParseException("Unable to parse JWK set", e)
+        }
+    }
+
+    /** Parse one entry of the `keys` array, or return `null` when it is not a usable key. */
+    private fun parseKeyOrNull(entry: Any?): JWK? {
+        val members = (entry as? Map<*, *>)?.entries?.associate { (name, value) -> name.toString() to value } ?: return null
+        return try {
+            JWK.parse(members)
+        } catch (_: Exception) {
+            // An unknown `kty`, an unknown curve, or a malformed member.
+            null
+        }
+    }
+
+    override fun close() = Unit
+}
+
+/**
+ * Selects the JWKS keys that can verify an access token.
+ *
+ * The algorithm of the token must be in [ALLOWED_JWS_ALGORITHMS]. Nimbus finds
+ * the candidate keys by the `kid` of the token. This selector then keeps only the
+ * keys that agree with the algorithm:
+ *
+ * - For RS256, the key must be an RSA key.
+ * - For ES256, the key must be an EC key on the P-256 curve.
+ * - If the key has an `alg` member, it must be equal to the algorithm of the token.
+ * - If the key has a `use` member, it must be `sig`.
+ *
+ * This selector does these checks before the signature check. Thus the checks do
+ * not depend on the rules of the Nimbus version in use.
+ */
+internal class AccessTokenKeySelector(
+    source: JWKSource<SecurityContext>,
+) : JWSKeySelector<SecurityContext> {
+    /** One Nimbus selector for each allowed algorithm. A selector gets only the keys that agree with its algorithm. */
+    private val selectors: Map<JWSAlgorithm, JWSKeySelector<SecurityContext>> =
+        ALLOWED_JWS_ALGORITHMS.associateWith { algorithm ->
+            val fittingKeys =
+                JWKSource<SecurityContext> { selector, context ->
+                    source.get(selector, context).filter { fitsAlgorithm(it, algorithm) }
+                }
+            JWSVerificationKeySelector(algorithm, fittingKeys)
+        }
+
+    override fun selectJWSKeys(
+        header: JWSHeader,
+        context: SecurityContext?,
+    ): List<Key> = selectors[header.algorithm]?.selectJWSKeys(header, context) ?: emptyList()
+
+    private fun fitsAlgorithm(
+        key: JWK,
+        algorithm: JWSAlgorithm,
+    ): Boolean {
+        val keyTypeFits =
+            when (algorithm) {
+                JWSAlgorithm.RS256 -> key is RSAKey
+                JWSAlgorithm.ES256 -> key is ECKey && key.curve == Curve.P_256
+                else -> false
+            }
+        val keyAlgorithm = key.algorithm
+        val keyUse = key.keyUse
+        return keyTypeFits &&
+            (keyAlgorithm == null || keyAlgorithm.name == algorithm.name) &&
+            (keyUse == null || keyUse == KeyUse.SIGNATURE)
+    }
+
+    private companion object {
+        /**
+         * The signature algorithms that an access token can use.
+         *
+         * This list is fixed. It does not come from the token header, from the
+         * JWKS, or from the caller.
+         */
+        private val ALLOWED_JWS_ALGORITHMS: Set<JWSAlgorithm> = setOf(JWSAlgorithm.RS256, JWSAlgorithm.ES256)
+    }
+}
+
+/**
  * [JwtVerifier] backed by the live JWKS at `{baseUrl}/sso/jwks/{clientId}`.
+ *
+ * The token must have an RS256 or ES256 signature, and its `kid` must name a JWKS
+ * key that agrees with the algorithm. See [AccessTokenKeySelector].
  *
  * When [issuers] is non-null the token's `iss` claim must exactly match one of
  * its entries; when null the issuer is not checked.
@@ -227,10 +370,13 @@ internal class JwksVerifier(
     override suspend fun isValid(accessToken: String): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                // Rejects a bad signature, an unknown `kid`, and an expired or
-                // not-yet-valid token: DefaultJWTProcessor installs a claims
-                // verifier that checks `exp`/`nbf`.
-                val claims = Jwks.processor(baseUrl, clientId).process(SignedJWT.parse(accessToken), null)
+                val jwt = SignedJWT.parse(accessToken)
+                if (hasCritHeader(jwt)) return@withContext false
+                // Rejects an algorithm that is not in the allow-list, a key that
+                // does not agree with the algorithm, a bad signature, an unknown
+                // `kid`, and an expired or not-yet-valid token: DefaultJWTProcessor
+                // installs a claims verifier that checks `exp`/`nbf`.
+                val claims = Jwks.processor(baseUrl, clientId).process(jwt, null)
                 if (!isUserAccessToken(claims)) return@withContext false
                 val accepted = issuers ?: return@withContext true
                 val iss = claims.issuer
@@ -239,6 +385,13 @@ internal class JwksVerifier(
                 false
             }
         }
+
+    // RFC 7515, section 4.1.11: a `crit` header names extensions that the
+    // recipient must understand. This SDK understands none, so a token that
+    // has this header is invalid. The check reads the header as the token
+    // carries it: an empty list is also a `crit` header.
+    private fun hasCritHeader(jwt: SignedJWT): Boolean =
+        JSONObjectUtils.parse(jwt.header.parsedBase64URL.decodeToString()).containsKey("crit")
 
     // Other token types signed by the same environment key (agent and widget
     // tokens) must not authenticate a session cookie.
@@ -280,7 +433,12 @@ public class SessionCookie internal constructor(
     private var sessionData: String? = sessionData
     private var cookiePassword: String = cookiePassword
 
-    /** Validate the sealed cookie, verify its access token, and decode the JWT claims. */
+    /**
+     * Validate the sealed cookie, verify its access token, and decode the JWT claims.
+     *
+     * The access token must have an RS256 or ES256 signature. A different
+     * algorithm gives [AuthenticateSessionFailureReason.INVALID_JWT].
+     */
     public suspend fun authenticate(): AuthenticateSessionResult {
         val data = sessionData
         if (data.isNullOrEmpty()) {
