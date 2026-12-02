@@ -17,17 +17,20 @@ import com.workos.android.support.pathOnly
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.jupiter.api.Test
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -431,6 +434,132 @@ class SessionManagerTest {
                 // The API answered, but the store did not take the new pair, so the
                 // old one stays published and nothing claims the lost tokens.
                 assertEquals(SessionState.SignedIn(stale), m.state.value)
+            }
+        }
+
+    // --- races -------------------------------------------------------------------
+
+    /**
+     * Hold the response for [delayMillis] so the test can act while the refresh is in
+     * flight. OkHttp waits on its own thread, so real time is fine under `runTest`.
+     */
+    private fun heldResponse(
+        body: String,
+        code: Int = 200,
+        delayMillis: Long = 500,
+    ): MockResponse = MockResponse().setResponseCode(code).setBody(body).setHeadersDelay(delayMillis, TimeUnit.MILLISECONDS)
+
+    private fun secondAccount(accessToken: String): com.workos.android.models.AuthenticateResponse =
+        workosJson.decodeFromString(
+            com.workos.android.models.AuthenticateResponse
+                .serializer(),
+            authenticateResponse(accessToken, "refresh_second"),
+        )
+
+    @Test
+    fun `signOut during a refresh wins and the refresh is superseded`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                store.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                val m = manager(clientFor(server), store)
+                val refresh = async { m.refresh() }
+                yield()
+                server.awaitRequest()
+
+                m.signOut()
+
+                assertEquals(RefreshOutcome.Superseded, refresh.await())
+                assertEquals(SessionState.SignedOut, m.state.value)
+                assertNull(store.load())
+                assertNull(m.accessToken())
+                assertEquals(1, server.requestCount)
+            }
+        }
+
+    @Test
+    fun `signIn with a second account during a refresh wins and the refresh is superseded`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                store.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                val m = manager(clientFor(server), store)
+                val refresh = async { m.refresh() }
+                yield()
+                server.awaitRequest()
+                val second = jwt(exp = now + 7200)
+
+                val secondTokens = m.signIn(secondAccount(second))
+
+                assertEquals(RefreshOutcome.Superseded, refresh.await())
+                assertEquals(SessionState.SignedIn(secondTokens), m.state.value)
+                assertEquals(secondTokens, workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(store.load())))
+                assertEquals(second, m.accessToken())
+                assertEquals(1, server.requestCount)
+            }
+        }
+
+    @Test
+    fun `an invalid_grant that lands after a new signIn does not clear the new session`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                store.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                val invalidGrant = """{"error":"invalid_grant","error_description":"Refresh token already exchanged."}"""
+                server.enqueue(heldResponse(invalidGrant, code = 400))
+                val m = manager(clientFor(server), store)
+                val refresh = async { m.refresh() }
+                yield()
+                server.awaitRequest()
+                val second = jwt(exp = now + 7200)
+
+                val secondTokens = m.signIn(secondAccount(second))
+
+                assertEquals(RefreshOutcome.Superseded, refresh.await())
+                assertEquals(SessionState.SignedIn(secondTokens), m.state.value)
+                assertEquals(secondTokens, workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(store.load())))
+            }
+        }
+
+    @Test
+    fun `concurrent accessToken calls share one failed refresh and a later call starts a new one`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                val stale = tokens(accessToken = jwt(exp = now - 1))
+                store.saveTokens(stale)
+                server.enqueue(heldResponse("""{"message":"unavailable"}""", code = 503, delayMillis = 300))
+                val m = manager(clientFor(server), store)
+
+                val failures =
+                    listOf(
+                        async { runCatching { m.accessToken() }.exceptionOrNull() },
+                        async { runCatching { m.accessToken() }.exceptionOrNull() },
+                        async { runCatching { m.accessToken() }.exceptionOrNull() },
+                    ).awaitAll()
+
+                assertEquals(1, server.requestCount)
+                val first = assertIs<ServerException>(failures[0])
+                assertSame(first, failures[1])
+                assertSame(first, failures[2])
+                assertEquals(stale, workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(store.load())))
+                assertEquals(SessionState.SignedIn(stale), m.state.value)
+
+                // The failed refresh is over, so the next caller starts a new one.
+                val fresh = jwt(exp = now + 3600)
+                server.enqueue(MockResponse().setResponseCode(200).setBody(authenticateResponse(fresh, "refresh_new")))
+                assertEquals(fresh, m.accessToken())
+                assertEquals(2, server.requestCount)
             }
         }
 

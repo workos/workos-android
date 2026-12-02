@@ -9,11 +9,14 @@ import com.workos.android.internal.workosJson
 import com.workos.android.models.AuthenticateResponse
 import com.workos.android.models.AuthenticateResponseImpersonator
 import com.workos.android.models.User
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -108,6 +111,12 @@ public sealed class RefreshOutcome {
     public data class SignedOut(
         public val cause: WorkOSException,
     ) : RefreshOutcome()
+
+    /**
+     * The session changed while the refresh ran: a sign-out or a new sign-in. The
+     * result was discarded. The current [SessionManager.state] stands.
+     */
+    public data object Superseded : RefreshOutcome()
 }
 
 /**
@@ -134,8 +143,15 @@ public sealed class RefreshOutcome {
  *   plus a short grace period. So a retry that sends the same token again, after
  *   a timeout or a lost response, gets the current token pair back. The transport
  *   already retries that way.
- * - Concurrent callers share one refresh. The second caller waits for the first
- *   and reads the new token instead of refreshing again.
+ * - Concurrent callers share one refresh. The first caller runs it; every caller
+ *   that arrives while it runs waits for the same result, a failure included,
+ *   so a failed refresh is not repeated by each waiter. The refresh runs under
+ *   [NonCancellable], so a cancelled UI coroutine does not abort a refresh that
+ *   other callers wait on; the transport timeout bounds it.
+ * - A sign-out or a sign-in during a refresh wins. The refresh compares a
+ *   generation counter when its answer arrives and discards the answer when the
+ *   session changed meanwhile ([RefreshOutcome.Superseded]), so a refresh can
+ *   never bring back a session the user left.
  * - The store is written before [state] changes, on every path, so an observer
  *   never sees a session the store does not hold.
  *
@@ -151,7 +167,18 @@ public class SessionManager(
     private val now: () -> Long = { System.currentTimeMillis() / MILLIS_PER_SECOND },
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Unknown)
-    private val refreshMutex = Mutex()
+
+    /**
+     * Guards every store write, every publish, [generation] and [inFlight]. The
+     * API call never runs under it, so a sign-out never waits for the network.
+     */
+    private val stateMutex = Mutex()
+
+    /** Incremented on every publish. A refresh compares it to detect a session change. */
+    private var generation = 0L
+
+    /** The refresh the current leader runs, for every caller that arrives meanwhile. */
+    private var inFlight: CompletableDeferred<RefreshOutcome>? = null
 
     /** The current session. Starts at [SessionState.Unknown] until [restore] runs. */
     public val state: StateFlow<SessionState> = mutableState.asStateFlow()
@@ -161,19 +188,12 @@ public class SessionManager(
      * holds tokens, [SessionState.SignedOut] otherwise. A value that does not
      * decode counts as no session and is cleared.
      */
-    public suspend fun restore(): SessionState {
-        val stored = store.load()
-        val tokens = stored?.let { decode(it) }
-        if (stored != null && tokens == null) store.clear()
-        val next = if (tokens == null) SessionState.SignedOut else SessionState.SignedIn(tokens)
-        mutableState.value = next
-        return next
-    }
+    public suspend fun restore(): SessionState = stateMutex.withLock { restoreLocked() }
 
     /** Store and publish the tokens of a code or device exchange [response]. */
     public suspend fun signIn(response: AuthenticateResponse): SessionTokens {
         val tokens = response.toTokens()
-        persist(tokens)
+        stateMutex.withLock { persistLocked(tokens) }
         return tokens
     }
 
@@ -184,43 +204,111 @@ public class SessionManager(
      * expired or about to expire. When the refresh fails without a verdict, this
      * throws the [WorkOSException] and keeps the session, so the caller can try
      * again later. When the API answers `invalid_grant`, this signs the user out
-     * and returns `null`.
+     * and returns `null`. When the session changed during the refresh, this
+     * returns the token of the session that stands, with no second refresh.
      */
     public suspend fun accessToken(): String? {
         val current = currentTokens() ?: return null
         if (!isExpired(current.accessToken)) return current.accessToken
         val outcome =
-            refreshMutex.withLock {
-                // Another caller may have refreshed while this one waited for the lock.
-                val latest = currentTokens() ?: return null
-                if (!isExpired(latest.accessToken)) return latest.accessToken
-                exchange(latest)
+            try {
+                refreshShared(force = false)
+            } catch (e: SessionManagerException.NotSignedIn) {
+                return null
             }
         return when (outcome) {
             is RefreshOutcome.Refreshed -> outcome.tokens.accessToken
             is RefreshOutcome.Kept -> throw outcome.cause
             is RefreshOutcome.SignedOut -> null
+            is RefreshOutcome.Superseded -> (mutableState.value as? SessionState.SignedIn)?.tokens?.accessToken
         }
     }
 
     /**
      * Exchange the stored refresh token for a new pair now, whether or not the
-     * access token has expired. See [RefreshOutcome] for the three results. An
-     * API failure is always returned, never thrown. A failure of the [SessionStore]
+     * access token has expired. See [RefreshOutcome] for the results. An API
+     * failure is always returned, never thrown. A failure of the [SessionStore]
      * propagates as it is, so a state the store does not hold is never published.
      *
      * @throws SessionManagerException.NotSignedIn when there is no stored session.
      */
-    public suspend fun refresh(): RefreshOutcome =
-        refreshMutex.withLock {
-            val current = currentTokens() ?: throw SessionManagerException.NotSignedIn
-            exchange(current)
-        }
+    public suspend fun refresh(): RefreshOutcome = refreshShared(force = true)
 
     /** Clear the store and publish [SessionState.SignedOut]. Makes no API call. */
     public suspend fun signOut() {
-        store.clear()
-        mutableState.value = SessionState.SignedOut
+        stateMutex.withLock {
+            store.clear()
+            publish(SessionState.SignedOut)
+        }
+    }
+
+    /**
+     * Run one refresh for every caller that needs one. The first caller is the
+     * leader and runs the exchange; a caller that arrives while it runs awaits the
+     * same result. With [force] off, a token that is valid by the time the lock is
+     * taken is returned as it is, so a caller that queued behind a refresh does
+     * not start a second one.
+     */
+    private suspend fun refreshShared(force: Boolean): RefreshOutcome {
+        var leader: CompletableDeferred<RefreshOutcome>? = null
+        var snapshot: Snapshot? = null
+        val shared =
+            stateMutex.withLock {
+                inFlight ?: run {
+                    val current = currentTokensLocked() ?: throw SessionManagerException.NotSignedIn
+                    if (!force && !isExpired(current.accessToken)) return RefreshOutcome.Refreshed(current)
+                    snapshot = Snapshot(current, generation)
+                    CompletableDeferred<RefreshOutcome>().also {
+                        inFlight = it
+                        leader = it
+                    }
+                }
+            }
+        val mine = leader ?: return shared.await()
+        val captured = checkNotNull(snapshot)
+        return withContext(NonCancellable) {
+            try {
+                val outcome = exchange(captured)
+                mine.complete(outcome)
+                outcome
+            } catch (t: Throwable) {
+                mine.completeExceptionally(t)
+                throw t
+            } finally {
+                stateMutex.withLock { if (inFlight === mine) inFlight = null }
+            }
+        }
+    }
+
+    private suspend fun exchange(snapshot: Snapshot): RefreshOutcome {
+        val response =
+            try {
+                client.authenticateWithRefreshToken(
+                    refreshToken = snapshot.tokens.refreshToken,
+                    organizationId = organizationId(snapshot.tokens.accessToken),
+                )
+            } catch (e: WorkOSException) {
+                return stateMutex.withLock {
+                    when {
+                        generation != snapshot.generation -> RefreshOutcome.Superseded
+                        e.code == INVALID_GRANT -> {
+                            store.clear()
+                            publish(SessionState.SignedOut)
+                            RefreshOutcome.SignedOut(e)
+                        }
+                        else -> RefreshOutcome.Kept(snapshot.tokens, e)
+                    }
+                }
+            }
+        val tokens = response.toTokens()
+        return stateMutex.withLock {
+            if (generation != snapshot.generation) {
+                RefreshOutcome.Superseded
+            } else {
+                persistLocked(tokens)
+                RefreshOutcome.Refreshed(tokens)
+            }
+        }
     }
 
     private suspend fun currentTokens(): SessionTokens? {
@@ -228,29 +316,30 @@ public class SessionManager(
         return (mutableState.value as? SessionState.SignedIn)?.tokens
     }
 
-    private suspend fun exchange(current: SessionTokens): RefreshOutcome {
-        val response =
-            try {
-                client.authenticateWithRefreshToken(
-                    refreshToken = current.refreshToken,
-                    organizationId = organizationId(current.accessToken),
-                )
-            } catch (e: WorkOSException) {
-                if (e.code == INVALID_GRANT) {
-                    store.clear()
-                    mutableState.value = SessionState.SignedOut
-                    return RefreshOutcome.SignedOut(e)
-                }
-                return RefreshOutcome.Kept(current, e)
-            }
-        val tokens = response.toTokens()
-        persist(tokens)
-        return RefreshOutcome.Refreshed(tokens)
+    /** As [currentTokens], for a caller that already holds [stateMutex]. */
+    private suspend fun currentTokensLocked(): SessionTokens? {
+        if (mutableState.value is SessionState.Unknown) restoreLocked()
+        return (mutableState.value as? SessionState.SignedIn)?.tokens
     }
 
-    private suspend fun persist(tokens: SessionTokens) {
+    private suspend fun restoreLocked(): SessionState {
+        val stored = store.load()
+        val tokens = stored?.let { decode(it) }
+        if (stored != null && tokens == null) store.clear()
+        val next = if (tokens == null) SessionState.SignedOut else SessionState.SignedIn(tokens)
+        publish(next)
+        return next
+    }
+
+    private suspend fun persistLocked(tokens: SessionTokens) {
         store.save(workosJson.encodeToString(SessionTokens.serializer(), tokens))
-        mutableState.value = SessionState.SignedIn(tokens)
+        publish(SessionState.SignedIn(tokens))
+    }
+
+    /** Publish under [stateMutex]; every publish is a new generation. */
+    private fun publish(next: SessionState) {
+        mutableState.value = next
+        generation++
     }
 
     private fun isExpired(accessToken: String): Boolean {
@@ -260,6 +349,12 @@ public class SessionManager(
 
     private fun organizationId(accessToken: String): String? =
         claims(accessToken)?.let { runCatching { it.getStringClaim(ORGANIZATION_CLAIM) }.getOrNull() }
+
+    /** What a refresh was started from: the tokens it sends and the generation it must still see. */
+    private class Snapshot(
+        val tokens: SessionTokens,
+        val generation: Long,
+    )
 
     private companion object {
         const val DEFAULT_REFRESH_LEEWAY_SECONDS = 30L
