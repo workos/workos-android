@@ -24,8 +24,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platforms;android-37 build-tools;37.0.0
+
       - name: Run tests
-        run: ./gradlew test --info
+        run: |
+          ./gradlew test --info
+          ./gradlew -p android test --info
 
       # The GPG signing key is stored base64-encoded in the MAVEN_SIGNING_KEY
       # secret. Decode it, mask every line, and expose it as the in-memory key
@@ -49,4 +55,6 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.NEXUS_SIGNING_PASSWORD }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_USER_NAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_PASSWORD }}
-        run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
+        run: |
+          ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
+          ./gradlew -p android publishAndReleaseToMavenCentral --no-configuration-cache -Prelease

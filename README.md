@@ -85,6 +85,70 @@ share one refresh. Only an `invalid_grant` answer signs the user out. A network
 failure, a 5xx, or a 429 keeps the session and throws, so try again later. Observe
 `session.state` to drive your UI.
 
+## Native sign-in on Android
+
+The `workos-android-authkit` artifact is the Android layer: it opens AuthKit in a
+Custom Tab, receives the redirect, keeps the PKCE state while the browser is in
+front, and stores the session encrypted. The core artifact above stays a plain
+JVM library.
+
+Add the dependency:
+
+```kotlin
+dependencies {
+    implementation("com.workos:workos-android-authkit:x.x.x")
+}
+```
+
+Set the scheme and host of your redirect URI as manifest placeholders. The
+module's redirect Activity listens on them:
+
+```kotlin
+android {
+    defaultConfig {
+        manifestPlaceholders["workosAuthKitScheme"] = "myapp"
+        manifestPlaceholders["workosAuthKitHost"] = "callback"
+    }
+}
+```
+
+Build the launcher once, with the session manager and the encrypted store. Both
+stores key on the client ID, on Android and on iOS:
+
+```kotlin
+val client = PublicClient.create(clientId = "client_123")
+val sessions = SessionManager(client, KeystoreSessionStore(context, clientId = "client_123"))
+val launcher = AuthKitLauncher(context, client, redirectUri = "myapp://callback", sessions = sessions)
+```
+
+Start the sign-in from an Activity. Name the Activity that receives the result:
+
+```kotlin
+launcher.start(this, ComponentName(this, MainActivity::class.java))
+```
+
+Complete it in that Activity. The redirect arrives in `onNewIntent`, or in
+`onCreate` after a cold start:
+
+```kotlin
+override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    lifecycleScope.launch {
+        try {
+            launcher.complete(intent)
+            // sessions.state is now SignedIn.
+        } catch (e: AuthKitSignInException.Denied) {
+            // The user declined, or AuthKit refused: e.error, e.description.
+        }
+    }
+}
+```
+
+A user who closes the browser sends no redirect. In `onResume`, `launcher.isPending`
+tells that case from a cold start; call `launcher.cancel()` to clear it. An app
+that opens the URL itself calls `launcher.prepare()` instead of `start` and
+passes its own redirect intent to `complete`.
+
 ## Use your app's OkHttpClient
 
 Pass your app's `OkHttpClient` to the SDK. The SDK derives its own client from it

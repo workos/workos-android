@@ -9,6 +9,8 @@ import com.workos.android.RequestOptions
 import com.workos.android.RequestOutcomeUnknownException
 import com.workos.android.WorkOSClient
 import com.workos.android.WorkOSException
+import com.workos.android.enums.UserManagementAuthenticationProvider
+import com.workos.android.enums.UserManagementAuthenticationScreenHint
 import com.workos.android.internal.JsonBody
 import com.workos.android.models.AuthenticateResponse
 import com.workos.android.resources.UserManagement
@@ -65,9 +67,32 @@ public class PublicClient private constructor(
             state = state,
         )
 
-    /** Build an AuthKit authorization URL with auto-generated PKCE params and state. */
-    public fun getAuthorizationUrlWithPkce(redirectUri: String): PkceAuthorizationUrlResult =
-        userManagement.getAuthorizationUrlWithPkce(redirectUri = redirectUri, pkce = pkce)
+    /**
+     * Build an AuthKit authorization URL with auto-generated PKCE params and state.
+     *
+     * The optional parameters are the ones the generated authorization URL
+     * accepts: a provider, a connection, an organization, an email hint, a
+     * domain hint and a screen hint.
+     */
+    public fun getAuthorizationUrlWithPkce(
+        redirectUri: String,
+        provider: UserManagementAuthenticationProvider? = null,
+        connectionId: String? = null,
+        organizationId: String? = null,
+        loginHint: String? = null,
+        domainHint: String? = null,
+        screenHint: UserManagementAuthenticationScreenHint? = null,
+    ): PkceAuthorizationUrlResult =
+        userManagement.getAuthorizationUrlWithPkce(
+            redirectUri = redirectUri,
+            pkce = pkce,
+            provider = provider,
+            connectionId = connectionId,
+            organizationId = organizationId,
+            loginHint = loginHint,
+            domainHint = domainHint,
+            screenHint = screenHint,
+        )
 
     /**
      * Exchange an authorization code plus its PKCE verifier for tokens.
