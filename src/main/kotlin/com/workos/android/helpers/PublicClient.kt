@@ -2,11 +2,13 @@
 package com.workos.android.helpers
 
 import com.workos.android.Configuration
+import com.workos.android.RequestOptions
 import com.workos.android.WorkOSClient
 import com.workos.android.internal.JsonBody
 import com.workos.android.models.AuthenticateResponse
 import com.workos.android.resources.UserManagement
 import com.workos.android.userManagement
+import okhttp3.OkHttpClient
 
 /**
  * H19 — a client locked to the PKCE / public-client surface.
@@ -28,6 +30,10 @@ import com.workos.android.userManagement
  * // ...persist start.codeVerifier, open start.url, handle the redirect...
  * val auth = public.authenticateWithCode(code = code, codeVerifier = verifier)
  * ```
+ *
+ * Pass `okHttpClient = yourClient` to [create] to reuse the app's interceptors,
+ * proxy, and TLS settings, or build a [Configuration] and pass it to [create].
+ * Each token exchange also accepts a [RequestOptions] for per-request overrides.
  */
 public class PublicClient private constructor(
     internal val client: WorkOSClient,
@@ -67,49 +73,87 @@ public class PublicClient private constructor(
     public suspend fun authenticateWithCode(
         code: String,
         codeVerifier: String,
+        options: RequestOptions? = null,
     ): AuthenticateResponse {
         val payload = JsonBody()
         payload.set("grant_type", "authorization_code")
         payload.set("client_id", clientId)
         payload.set("code", code)
         payload.set("code_verifier", codeVerifier)
-        return authenticate(payload)
+        return authenticate(payload, options)
     }
 
     /** Exchange a refresh token for new tokens, with no `client_secret`. */
     public suspend fun authenticateWithRefreshToken(
         refreshToken: String,
         organizationId: String? = null,
+        options: RequestOptions? = null,
     ): AuthenticateResponse {
         val payload = JsonBody()
         payload.set("grant_type", "refresh_token")
         payload.set("client_id", clientId)
         payload.set("refresh_token", refreshToken)
         payload.set("organization_id", organizationId)
-        return authenticate(payload)
+        return authenticate(payload, options)
     }
 
-    private suspend fun authenticate(payload: JsonBody): AuthenticateResponse =
+    private suspend fun authenticate(
+        payload: JsonBody,
+        options: RequestOptions?,
+    ): AuthenticateResponse =
         client.transport.request(
             method = "POST",
             path = "user_management/authenticate",
             query = emptyList(),
             body = payload,
-            options = null,
+            options = options,
         )
 
     private val userManagement: UserManagement get() = client.userManagement
 
     public companion object {
-        /** Build a public client for [clientId] against [baseUrl]. */
+        /**
+         * Build a public client for [clientId] against [baseUrl].
+         *
+         * [timeoutSeconds] and [maxRetries] map onto [Configuration.timeoutSeconds]
+         * and [Configuration.maxRetries]. Pass [okHttpClient] to derive the SDK's
+         * HTTP client from the app's own, so its interceptors, proxy, TLS settings,
+         * and timeouts carry over; see [Configuration.okHttpClient].
+         */
         public fun create(
             clientId: String,
             baseUrl: String = Configuration.DEFAULT_BASE_URL,
+            timeoutSeconds: Long = 60,
+            maxRetries: Int = 3,
+            okHttpClient: OkHttpClient? = null,
         ): PublicClient =
-            PublicClient(
-                WorkOSClient(
-                    Configuration(apiKey = "", baseUrl = baseUrl, clientId = clientId),
+            create(
+                Configuration(
+                    apiKey = "",
+                    baseUrl = baseUrl,
+                    timeoutSeconds = timeoutSeconds,
+                    maxRetries = maxRetries,
+                    clientId = clientId,
+                    okHttpClient = okHttpClient,
                 ),
             )
+
+        /**
+         * Build a public client from a full [configuration].
+         *
+         * A public client must never carry an API key: an APK is extractable, so a
+         * key compiled into the app is a leaked key. The configuration must therefore
+         * have an empty [Configuration.apiKey] and a non-null [Configuration.clientId].
+         *
+         * @throws IllegalArgumentException when [Configuration.apiKey] is not empty or
+         *   [Configuration.clientId] is null.
+         */
+        public fun create(configuration: Configuration): PublicClient {
+            require(configuration.apiKey.isEmpty()) {
+                "PublicClient must not carry an API key: an APK is extractable, so keep API keys on the server"
+            }
+            requireNotNull(configuration.clientId) { "PublicClient requires a clientId" }
+            return PublicClient(WorkOSClient(configuration))
+        }
     }
 }
