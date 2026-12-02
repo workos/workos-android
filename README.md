@@ -58,6 +58,33 @@ Clear the pending verifier and state after the exchange, including on failure.
 Keep access tokens in memory and refresh tokens in Keystore-backed storage; never
 log either token.
 
+## Keep the session
+
+`SessionManager` stores the tokens, refreshes the access token when it expires,
+and signs the user out only when the API says the session is gone. Give it a
+`SessionStore` backed by EncryptedSharedPreferences or DataStore.
+
+```kotlin
+import com.workos.android.helpers.SessionManager
+
+val session = SessionManager(client = workos, store = myKeystoreBackedStore)
+
+// At launch: publish the stored session, if there is one.
+session.restore()
+
+// After the redirect: store the tokens.
+session.signIn(authentication)
+
+// Before each call to your own backend: a valid access token, or null when
+// the user is signed out.
+val token = session.accessToken()
+```
+
+`accessToken()` refreshes the token when it is about to expire. Concurrent callers
+share one refresh. Only an `invalid_grant` answer signs the user out. A network
+failure, a 5xx, or a 429 keeps the session and throws, so try again later. Observe
+`session.state` to drive your UI.
+
 ## Use your app's OkHttpClient
 
 Pass your app's `OkHttpClient` to the SDK. The SDK derives its own client from it
