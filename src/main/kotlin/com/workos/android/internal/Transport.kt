@@ -226,13 +226,19 @@ public class Transport(
                 ?: if (method == "POST" && maxRetries > 0) UUID.randomUUID().toString() else null
 
         var attempt = 0
+        // Once any attempt reached the wire, the whole call's outcome is
+        // unknown. A later attempt that fails before it sends does not mean the
+        // server never saw the request, so the first attempt's uncertainty
+        // must survive to the exception the caller sees.
+        var anySent = false
         while (true) {
             val sendState = SendState()
             val raw =
                 try {
                     withContext(Dispatchers.IO) { send(method, path, query, body, options, idempotencyKey, sendState) }
                 } catch (e: IOException) {
-                    val failure = classify(e, sendState)
+                    anySent = anySent || sendState.sent
+                    val failure = classify(e, anySent)
                     val retryable = retryOnUnknownOutcome || failure is RequestNotSentException
                     if (retryable && attempt < maxRetries) {
                         delay(backoffMillis(attempt, null))
@@ -282,12 +288,12 @@ public class Transport(
         execute(method, path, query, body, options, retryOnUnknownOutcome)
     }
 
-    /** Type a transport failure by whether the attempt reached the wire. */
+    /** Type a transport failure by whether any attempt of the call reached the wire. */
     private fun classify(
         e: IOException,
-        state: SendState,
+        sent: Boolean,
     ): NetworkException =
-        if (state.sent) {
+        if (sent) {
             RequestOutcomeUnknownException("request outcome unknown: " + (e.message ?: "no response"), e)
         } else {
             RequestNotSentException("request not sent: " + (e.message ?: "connection failed"), e)

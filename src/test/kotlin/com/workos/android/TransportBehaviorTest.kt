@@ -7,6 +7,7 @@ import com.workos.android.support.headerValue
 import com.workos.android.support.testClient
 import com.workos.android.support.testClientWithStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -345,6 +347,34 @@ class TransportBehaviorTest {
                 assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
                 assertEquals(2, server.requestCount) // 1 initial + 1 retry
             }
+        }
+
+    /**
+     * A lost response on the first attempt, then a refused connect on the
+     * retry. The first attempt may have been processed, so the call must keep
+     * reporting an unknown outcome. A `RequestNotSentException` here would tell
+     * the caller a retry is safe when it may run the operation twice.
+     *
+     * `runBlocking`, not `runTest`: the backoff must take real time, so the
+     * server shutdown lands before the retry connects.
+     */
+    @Test
+    fun `an unknown outcome stays unknown when a later retry is not sent`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            val c = client(server, maxRetries = 1)
+            val stopper =
+                thread {
+                    server.takeRequest()
+                    server.shutdown()
+                }
+
+            val error = runCatching { c.organizations.list() }.exceptionOrNull()
+
+            stopper.join()
+            assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
         }
 
     /**
