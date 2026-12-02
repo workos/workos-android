@@ -20,6 +20,7 @@ import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -356,25 +357,29 @@ class TransportBehaviorTest {
      * the caller a retry is safe when it may run the operation twice.
      *
      * `runBlocking`, not `runTest`: the backoff must take real time, so the
-     * server shutdown lands before the retry connects.
+     * server shutdown lands before the retry connects. Every wait is bounded,
+     * so a regression fails the test instead of hanging it.
      */
     @Test
     fun `an unknown outcome stays unknown when a later retry is not sent`() =
         runBlocking {
             val server = MockWebServer()
             server.start()
-            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-            val c = client(server, maxRetries = 1)
-            val stopper =
-                thread {
-                    server.takeRequest()
-                    server.shutdown()
-                }
+            server.use {
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                val c = client(server, maxRetries = 1)
+                val stopper =
+                    thread {
+                        server.awaitRequest()
+                        server.shutdown()
+                    }
 
-            val error = runCatching { c.organizations.list() }.exceptionOrNull()
+                val error = runCatching { c.organizations.list() }.exceptionOrNull()
 
-            stopper.join()
-            assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
+                stopper.join(TimeUnit.SECONDS.toMillis(10))
+                assertFalse(stopper.isAlive, "the server stopper did not finish in time")
+                assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
+            }
         }
 
     /**
