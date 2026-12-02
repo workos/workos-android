@@ -307,16 +307,21 @@ public class SessionManager(
         val mine = leader ?: return shared.await()
         val captured = checkNotNull(snapshot)
         return withContext(NonCancellable) {
-            try {
-                val outcome = exchange(captured)
-                mine.complete(outcome)
-                outcome
-            } catch (t: Throwable) {
-                mine.completeExceptionally(t)
-                throw t
-            } finally {
-                stateMutex.withLock { if (inFlight === mine) inFlight = null }
-            }
+            val result = runCatching { exchange(captured) }
+            // Clear the slot before the result is released. A follower that comes
+            // back for another refresh, after a Superseded for example, must start
+            // a new one, not re-read this completed one.
+            stateMutex.withLock { if (inFlight === mine) inFlight = null }
+            result.fold(
+                onSuccess = { outcome ->
+                    mine.complete(outcome)
+                    outcome
+                },
+                onFailure = { failure ->
+                    mine.completeExceptionally(failure)
+                    throw failure
+                },
+            )
         }
     }
 

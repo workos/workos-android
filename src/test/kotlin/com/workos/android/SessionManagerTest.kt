@@ -664,6 +664,30 @@ class SessionManagerTest {
             }
         }
 
+    @Test
+    fun `callers that shared a superseded refresh perform or share one more refresh`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                store.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                val fresh = jwt(exp = now + 7200)
+                server.enqueue(MockResponse().setResponseCode(200).setBody(authenticateResponse(fresh, "refresh_newer")))
+                val m = manager(clientFor(server), store)
+                val callers = List(3) { async { runCatching { m.accessToken() } } }
+                yield()
+                server.awaitRequestOffThread()
+
+                m.signIn(secondAccount(jwt(exp = now - 1)))
+
+                val results = callers.awaitAll()
+                assertEquals(listOf(fresh, fresh, fresh), results.map { it.getOrThrow() })
+                assertEquals(2, server.requestCount)
+            }
+        }
+
     // --- signOut ----------------------------------------------------------------
 
     @Test
