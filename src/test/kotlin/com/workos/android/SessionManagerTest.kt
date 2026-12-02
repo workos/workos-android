@@ -14,10 +14,12 @@ import com.workos.android.support.awaitRequest
 import com.workos.android.support.bodyJson
 import com.workos.android.support.closedPortUrl
 import com.workos.android.support.pathOnly
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -605,6 +607,60 @@ class SessionManagerTest {
                 assertEquals(SessionState.SignedIn(secondTokens), m.state.value)
                 assertEquals(secondTokens, workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(store.load())))
                 assertEquals(0, server.requestCount)
+            }
+        }
+
+    /** Wait for the next request without blocking the test dispatcher, so a leader can keep running. */
+    private suspend fun MockWebServer.awaitRequestOffThread() = withContext(Dispatchers.IO) { awaitRequest() }
+
+    @Test
+    fun `accessToken throws SessionChanged after two changes when the standing token is expired`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                store.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                val m = manager(clientFor(server), store)
+                // runCatching inside the child: a throw there would also fail the test scope.
+                val token = async { runCatching { m.accessToken() } }
+                yield()
+                server.awaitRequestOffThread()
+                m.signIn(secondAccount(jwt(exp = now - 1)))
+                server.awaitRequestOffThread()
+                val third = m.signIn(secondAccount(jwt(exp = now - 1)))
+
+                assertIs<SessionManagerException.SessionChanged>(token.await().exceptionOrNull())
+
+                assertEquals(2, server.requestCount)
+                assertEquals(SessionState.SignedIn(third), m.state.value)
+            }
+        }
+
+    @Test
+    fun `accessToken returns the standing token after two changes when it is valid`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                store.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                server.enqueue(heldResponse(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                val m = manager(clientFor(server), store)
+                val token = async { m.accessToken() }
+                yield()
+                server.awaitRequestOffThread()
+                m.signIn(secondAccount(jwt(exp = now - 1)))
+                server.awaitRequestOffThread()
+                val valid = jwt(exp = now + 7200)
+                m.signIn(secondAccount(valid))
+
+                assertEquals(valid, token.await())
+
+                assertEquals(2, server.requestCount)
             }
         }
 

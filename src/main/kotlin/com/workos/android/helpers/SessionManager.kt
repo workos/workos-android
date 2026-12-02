@@ -85,6 +85,14 @@ public sealed class SessionManagerException(
     public object NotSignedIn : SessionManagerException("no session is stored") {
         private fun readResolve(): Any = NotSignedIn
     }
+
+    /**
+     * [SessionManager.accessToken] saw the session change twice while it ran, and
+     * the token that stands is expired. Try again.
+     */
+    public object SessionChanged : SessionManagerException("the session changed repeatedly while a token was requested; try again") {
+        private fun readResolve(): Any = SessionChanged
+    }
 }
 
 /** The result of [SessionManager.refresh]. */
@@ -225,8 +233,10 @@ public class SessionManager(
      * and returns `null`. When the session changed during the refresh, this
      * checks the session that stands from the top, once: signed out gives
      * `null`, a valid token is returned, an expired one is refreshed once more.
-     * This never returns a token it has not checked, except after two changes
-     * in a row, when it returns the standing token rather than loop.
+     * This never returns a token it has not checked. After two changes in a
+     * row it returns the standing token when that one is valid, and throws
+     * [SessionManagerException.SessionChanged] when it is expired, rather than
+     * loop.
      */
     public suspend fun accessToken(): String? {
         repeat(MAX_ACCESS_TOKEN_ATTEMPTS) {
@@ -245,7 +255,9 @@ public class SessionManager(
                 is RefreshOutcome.Superseded -> Unit // the session changed: check it from the top
             }
         }
-        return (mutableState.value as? SessionState.SignedIn)?.tokens?.accessToken
+        val standing = (mutableState.value as? SessionState.SignedIn)?.tokens?.accessToken ?: return null
+        if (!isExpired(standing)) return standing
+        throw SessionManagerException.SessionChanged
     }
 
     /**
