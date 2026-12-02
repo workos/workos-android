@@ -163,7 +163,11 @@ public sealed class RefreshOutcome {
  *   lands during a [restore] wins the same way: the restore then publishes
  *   nothing and returns the state that stands.
  * - The store is written before [state] changes, on every path, so an observer
- *   never sees a session the store does not hold.
+ *   never sees a session the store does not hold. A cancelled caller still
+ *   completes the write it started: once a session change begins, the store
+ *   write and the publish run together under [NonCancellable], so the store and
+ *   the published state never disagree. The store read in [restore] and the
+ *   network call stay cancellable.
  *
  * [restore] runs on first use when the app did not call it.
  *
@@ -209,17 +213,19 @@ public class SessionManager(
         val tokens = stored?.let { decode(it) }
         return stateMutex.withLock {
             if (generation != started) return mutableState.value
-            if (stored != null && tokens == null) store.clear()
-            val next = if (tokens == null) SessionState.SignedOut else SessionState.SignedIn(tokens)
-            publish(next)
-            next
+            withContext(NonCancellable) {
+                if (stored != null && tokens == null) store.clear()
+                val next = if (tokens == null) SessionState.SignedOut else SessionState.SignedIn(tokens)
+                publish(next)
+                next
+            }
         }
     }
 
     /** Store and publish the tokens of a code or device exchange [response]. */
     public suspend fun signIn(response: AuthenticateResponse): SessionTokens {
         val tokens = response.toTokens()
-        stateMutex.withLock { persistLocked(tokens) }
+        stateMutex.withLock { withContext(NonCancellable) { persistLocked(tokens) } }
         return tokens
     }
 
@@ -273,8 +279,10 @@ public class SessionManager(
     /** Clear the store and publish [SessionState.SignedOut]. Makes no API call. */
     public suspend fun signOut() {
         stateMutex.withLock {
-            store.clear()
-            publish(SessionState.SignedOut)
+            withContext(NonCancellable) {
+                store.clear()
+                publish(SessionState.SignedOut)
+            }
         }
     }
 
@@ -336,11 +344,12 @@ public class SessionManager(
                 return stateMutex.withLock {
                     when {
                         generation != snapshot.generation -> RefreshOutcome.Superseded
-                        e.code == INVALID_GRANT -> {
-                            store.clear()
-                            publish(SessionState.SignedOut)
-                            RefreshOutcome.SignedOut(e)
-                        }
+                        e.code == INVALID_GRANT ->
+                            withContext(NonCancellable) {
+                                store.clear()
+                                publish(SessionState.SignedOut)
+                                RefreshOutcome.SignedOut(e)
+                            }
                         else -> RefreshOutcome.Kept(snapshot.tokens, e)
                     }
                 }
@@ -350,8 +359,10 @@ public class SessionManager(
             if (generation != snapshot.generation) {
                 RefreshOutcome.Superseded
             } else {
-                persistLocked(tokens)
-                RefreshOutcome.Refreshed(tokens)
+                withContext(NonCancellable) {
+                    persistLocked(tokens)
+                    RefreshOutcome.Refreshed(tokens)
+                }
             }
         }
     }

@@ -15,9 +15,11 @@ import com.workos.android.support.bodyJson
 import com.workos.android.support.closedPortUrl
 import com.workos.android.support.pathOnly
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -688,6 +690,51 @@ class SessionManagerTest {
             }
         }
 
+    @Test
+    fun `a signOut whose caller is cancelled during the store write still publishes SignedOut`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val backing = InMemorySessionStore()
+                backing.saveTokens(tokens(accessToken = jwt(exp = now + 3600)))
+                lateinit var caller: Job
+                val store = CancelDuringWriteStore(backing) { caller.cancel() }
+                val m = manager(clientFor(server), store)
+                m.restore()
+
+                caller = launch { m.signOut() }
+                caller.join()
+
+                assertTrue(caller.isCancelled)
+                assertNull(backing.load())
+                assertEquals(SessionState.SignedOut, m.state.value)
+            }
+        }
+
+    @Test
+    fun `a signIn whose caller is cancelled during the store write still publishes SignedIn`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val backing = InMemorySessionStore()
+                lateinit var caller: Job
+                val store = CancelDuringWriteStore(backing) { caller.cancel() }
+                val m = manager(clientFor(server), store)
+                m.restore()
+                val valid = jwt(exp = now + 3600)
+
+                caller = launch { m.signIn(secondAccount(valid)) }
+                caller.join()
+
+                assertTrue(caller.isCancelled)
+                val stored = workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(backing.load()))
+                assertEquals(valid, stored.accessToken)
+                assertEquals(SessionState.SignedIn(stored), m.state.value)
+            }
+        }
+
     // --- signOut ----------------------------------------------------------------
 
     @Test
@@ -723,6 +770,29 @@ private class SlowLoadStore(
     override suspend fun save(serialized: String) = delegate.save(serialized)
 
     override suspend fun clear() = delegate.clear()
+}
+
+/**
+ * A store whose writes commit and then cancel the calling job before they return,
+ * as a store on Dispatchers.IO can when its caller goes away mid-write.
+ */
+private class CancelDuringWriteStore(
+    private val delegate: SessionStore,
+    private val cancelCaller: () -> Unit,
+) : SessionStore {
+    override suspend fun load(): String? = delegate.load()
+
+    override suspend fun save(serialized: String) {
+        delegate.save(serialized)
+        cancelCaller()
+        yield()
+    }
+
+    override suspend fun clear() {
+        delegate.clear()
+        cancelCaller()
+        yield()
+    }
 }
 
 /** A store whose save fails, to prove a store failure is not swallowed as a refresh outcome. */
