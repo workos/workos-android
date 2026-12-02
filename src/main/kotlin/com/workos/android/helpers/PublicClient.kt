@@ -1,8 +1,13 @@
 // @oagen-ignore-file
 package com.workos.android.helpers
 
+import com.workos.android.BadRequestException
 import com.workos.android.Configuration
+import com.workos.android.NetworkException
+import com.workos.android.RequestNotSentException
+import com.workos.android.RequestOutcomeUnknownException
 import com.workos.android.WorkOSClient
+import com.workos.android.WorkOSException
 import com.workos.android.internal.JsonBody
 import com.workos.android.models.AuthenticateResponse
 import com.workos.android.resources.UserManagement
@@ -63,6 +68,10 @@ public class PublicClient private constructor(
      *
      * The body is built here, not by the generated `authenticateWithCode`: that one
      * always sends `client_secret`, and the API rejects an empty one with a 422.
+     *
+     * A code is single use, and the API does not replay it. If the response to a
+     * successful exchange is lost, the retry gets `invalid_grant`. Start the
+     * sign-in again in that case.
      */
     public suspend fun authenticateWithCode(
         code: String,
@@ -76,7 +85,25 @@ public class PublicClient private constructor(
         return authenticate(payload)
     }
 
-    /** Exchange a refresh token for new tokens, with no `client_secret`. */
+    /**
+     * Exchange a refresh token for new tokens, with no `client_secret`.
+     *
+     * The API rotates refresh tokens: each exchange issues a new one. The previous
+     * token stays usable until the new one is itself used, plus a short grace
+     * period. So a retry that sends the same token again, after a timeout or a
+     * lost response, gets the current token pair back. This call keeps the
+     * transport's default retry policy: it retries a [RequestNotSentException], a
+     * [RequestOutcomeUnknownException], and a 429 or 5xx response. The API answers
+     * short-lived rotation lock contention with a 429 and no `Retry-After`, and
+     * relies on the SDK backoff.
+     *
+     * When the retries run out, keep the stored session on every [NetworkException]
+     * and try again later: the token is still valid on the server. Sign the user
+     * out only on an `invalid_grant` error. The API sends it as a 400, which the
+     * transport surfaces as a [BadRequestException] with [WorkOSException.code]
+     * equal to `"invalid_grant"`. Match on the code, not on the exception class,
+     * as the session helper does.
+     */
     public suspend fun authenticateWithRefreshToken(
         refreshToken: String,
         organizationId: String? = null,

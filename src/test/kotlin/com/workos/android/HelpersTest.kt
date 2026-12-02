@@ -9,13 +9,17 @@ import com.workos.android.helpers.passwordless
 import com.workos.android.helpers.pkce
 import com.workos.android.support.awaitRequest
 import com.workos.android.support.bodyJson
+import com.workos.android.support.closedPortUrl
 import com.workos.android.support.headerValue
 import com.workos.android.support.pathOnly
 import com.workos.android.support.testClient
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.security.MessageDigest
@@ -211,9 +215,122 @@ class HelpersTest {
         val server = MockWebServer()
         server.start()
         server.enqueue(MockResponse().setResponseCode(200).setBody(body))
-        val public = PublicClient.create(clientId = "client_123", baseUrl = server.url("/").toString().trimEnd('/'))
-        return public to server
+        return publicClientFor(server) to server
     }
+
+    private fun publicClientFor(server: MockWebServer): PublicClient = PublicClient.create(clientId = "client_123", baseUrl = server.url("/").toString().trimEnd('/'))
+
+    // --- H19: refresh exchange retry policy ---------------------------------
+
+    /**
+     * The API rotates the refresh token on the first attempt it processes, but
+     * keeps the previous token usable until the new one is used, plus a grace
+     * period. A retry that sends the same token again gets the current pair
+     * back. So the exchange keeps the transport's default retry policy.
+     *
+     * The server reads the request and closes the connection with no response.
+     * That is the fast way to the same failure as a read timeout: the request
+     * reached the server and nothing came back. A real timeout needs a short
+     * `timeoutSeconds`, which PublicClient does not expose.
+     */
+    @Test
+    fun `H19 refresh exchange retries the same token when the outcome is unknown`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))
+
+                val result = publicClientFor(server).authenticateWithRefreshToken(refreshToken = "refresh_123")
+
+                assertEquals("refresh_456", result.refreshToken)
+                assertEquals(2, server.requestCount)
+                repeat(2) {
+                    val sent =
+                        server
+                            .awaitRequest()
+                            .bodyJson()["refresh_token"]
+                            ?.jsonPrimitive
+                            ?.content
+                    assertEquals("refresh_123", sent, "every attempt must carry the same refresh token")
+                }
+            }
+        }
+
+    /**
+     * The API answers rotation lock contention with a 429 and no `Retry-After`,
+     * and relies on the SDK backoff. That retry is safe: the server rejected the
+     * attempt without a token rotation. It must survive the outcome-unknown rule.
+     */
+    @Test
+    fun `H19 refresh exchange retries a 429 and then succeeds`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(429)
+                        .setBody(
+                            """{"error":"too_many_requests","error_description":"Could not process refresh token. Please retry."}""",
+                        ),
+                )
+                server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))
+
+                val result = publicClientFor(server).authenticateWithRefreshToken(refreshToken = "refresh_123")
+
+                assertEquals("refresh_456", result.refreshToken)
+                assertEquals(2, server.requestCount)
+            }
+        }
+
+    /**
+     * A refused connect means the server never saw the token, so the exchange
+     * retries it as before. The default `maxRetries` is 3, and `runTest` runs the
+     * backoff in virtual time: three retries sleep for at least 500 + 1000 + 2000 ms.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `H19 refresh exchange retries a refused connection`() =
+        runTest {
+            val public = PublicClient.create(clientId = "client_123", baseUrl = closedPortUrl())
+
+            val error = runCatching { public.authenticateWithRefreshToken(refreshToken = "refresh_123") }.exceptionOrNull()
+
+            assertTrue(error is RequestNotSentException, "expected RequestNotSentException, got $error")
+            assertTrue(currentTime >= 3_500, "expected three backoff delays, virtual time was $currentTime ms")
+        }
+
+    /**
+     * The documented sign-out signal. The API answers a reused or revoked refresh
+     * token with a 400 and the OAuth error `invalid_grant`. The transport surfaces
+     * it as a BadRequestException whose `code` carries the OAuth error, with no
+     * retry: the token is gone.
+     */
+    @Test
+    fun `H19 refresh exchange surfaces invalid_grant as a BadRequestException with the code`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(400)
+                        .setBody("""{"error":"invalid_grant","error_description":"Refresh token already exchanged."}"""),
+                )
+
+                val error =
+                    runCatching { publicClientFor(server).authenticateWithRefreshToken(refreshToken = "refresh_123") }
+                        .exceptionOrNull()
+
+                val bad = error as? BadRequestException
+                assertNotNull(bad, "expected BadRequestException, got $error")
+                assertEquals("invalid_grant", bad.code)
+                assertEquals("Refresh token already exchanged.", bad.message)
+                assertEquals(1, server.requestCount)
+            }
+        }
 
     // --- Passwordless --------------------------------------------------------
 

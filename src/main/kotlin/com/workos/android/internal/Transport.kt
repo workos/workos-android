@@ -11,7 +11,9 @@ import com.workos.android.DecodingException
 import com.workos.android.NetworkException
 import com.workos.android.NotFoundException
 import com.workos.android.RateLimitExceededException
+import com.workos.android.RequestNotSentException
 import com.workos.android.RequestOptions
+import com.workos.android.RequestOutcomeUnknownException
 import com.workos.android.ServerException
 import com.workos.android.UnprocessableEntityException
 import com.workos.android.WorkOSException
@@ -21,10 +23,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
@@ -66,6 +70,39 @@ private class RawResponse(
 )
 
 /**
+ * Per-attempt record of whether the request reached the wire.
+ *
+ * [SendMarker] sets [sent] from inside the OkHttp chain. [Transport.execute] reads
+ * it after an [IOException] to pick [RequestNotSentException] or
+ * [RequestOutcomeUnknownException]. OkHttp's exception types cannot answer that
+ * question: a call timeout throws the same `InterruptedIOException` before and
+ * after the request went out.
+ */
+private class SendState {
+    @Volatile
+    var sent: Boolean = false
+}
+
+/**
+ * Marks the attempt's [SendState] as sent immediately before OkHttp writes the
+ * request.
+ *
+ * OkHttp runs a network interceptor only after the connection is open. So every
+ * failure before this point (DNS, connect, TLS) means the server never saw the
+ * request, and every failure after it (write, read timeout, reset, truncated
+ * body) means the server may have processed it. Registered with
+ * `addNetworkInterceptor`, so it composes with an app's own interceptors; an
+ * `EventListener` would replace the app's.
+ */
+private object SendMarker : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        request.tag(SendState::class.java)?.sent = true
+        return chain.proceed(request)
+    }
+}
+
+/**
  * OkHttp-backed request execution: URL/query/body assembly, retry with exponential
  * backoff and jitter, `Retry-After`, automatic idempotency keys for retryable POSTs,
  * and translation of every failure into a [WorkOSException].
@@ -80,6 +117,7 @@ public class Transport(
         OkHttpClient
             .Builder()
             .callTimeout(configuration.timeoutSeconds, TimeUnit.SECONDS)
+            .addNetworkInterceptor(SendMarker)
             .build()
 
     /** Assemble an absolute URL. Also used by the generated URL-builder methods. */
@@ -108,6 +146,7 @@ public class Transport(
         body: JsonBody?,
         options: RequestOptions?,
         idempotencyKey: String?,
+        sendState: SendState,
     ): RawResponse {
         val payload = if (body == null) null else workosJson.encodeToString(JsonElement.serializer(), body.toJsonElement())
         val requestBody =
@@ -124,6 +163,7 @@ public class Transport(
                 .header("Authorization", "Bearer " + configuration.apiKey)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", USER_AGENT)
+                .tag(SendState::class.java, sendState)
         if (idempotencyKey != null) builder.header("Idempotency-Key", idempotencyKey)
         val extra = options?.headers
         if (extra != null) {
@@ -156,13 +196,25 @@ public class Transport(
         return (capped + capped * JITTER_FACTOR * Random.nextDouble()).toLong()
     }
 
-    /** Execute with retries, returning the raw response body. Throws on non-2xx. */
+    /**
+     * Execute with retries, returning the raw response body. Throws on non-2xx.
+     *
+     * [retryOnUnknownOutcome] controls the retry of an attempt that reached the
+     * wire but got no response (see [RequestOutcomeUnknownException]). It is on by
+     * default because the runtime contract treats every POST as idempotent under
+     * the auto-generated `Idempotency-Key`. Pass `false` for a call that the API
+     * runs twice on a duplicate. The refresh token exchange is not one: the API
+     * replays the previous refresh token, so the SDK keeps the default there. A
+     * failure before the request went out ([RequestNotSentException]) and a
+     * retryable status (429, 5xx) are retried in both modes.
+     */
     public suspend fun execute(
         method: String,
         path: String,
         query: List<QueryParam>,
         body: JsonBody?,
         options: RequestOptions? = null,
+        retryOnUnknownOutcome: Boolean = true,
     ): String {
         val maxRetries = options?.maxRetries ?: configuration.maxRetries
         // A retried POST must be idempotent, so generate a key once and reuse it
@@ -173,16 +225,19 @@ public class Transport(
 
         var attempt = 0
         while (true) {
+            val sendState = SendState()
             val raw =
                 try {
-                    withContext(Dispatchers.IO) { send(method, path, query, body, options, idempotencyKey) }
+                    withContext(Dispatchers.IO) { send(method, path, query, body, options, idempotencyKey, sendState) }
                 } catch (e: IOException) {
-                    if (attempt < maxRetries) {
+                    val failure = classify(e, sendState)
+                    val retryable = retryOnUnknownOutcome || failure is RequestNotSentException
+                    if (retryable && attempt < maxRetries) {
                         delay(backoffMillis(attempt, null))
                         attempt++
                         continue
                     }
-                    throw NetworkException(e.message ?: "connection failed", e)
+                    throw failure
                 }
 
             if (raw.code in 200..299) return raw.body
@@ -196,15 +251,16 @@ public class Transport(
         }
     }
 
-    /** Execute and decode into [T]. */
+    /** Execute and decode into [T]. See [execute] for [retryOnUnknownOutcome]. */
     public suspend inline fun <reified T> request(
         method: String,
         path: String,
         query: List<QueryParam>,
         body: JsonBody?,
         options: RequestOptions?,
+        retryOnUnknownOutcome: Boolean = true,
     ): T {
-        val text = execute(method, path, query, body, options)
+        val text = execute(method, path, query, body, options, retryOnUnknownOutcome)
         return try {
             workosJson.decodeFromString<T>(if (text.isBlank()) "{}" else text)
         } catch (e: IllegalArgumentException) {
@@ -212,16 +268,28 @@ public class Transport(
         }
     }
 
-    /** Execute, discarding the body. */
+    /** Execute, discarding the body. See [execute] for [retryOnUnknownOutcome]. */
     public suspend fun requestVoid(
         method: String,
         path: String,
         query: List<QueryParam>,
         body: JsonBody?,
         options: RequestOptions?,
+        retryOnUnknownOutcome: Boolean = true,
     ) {
-        execute(method, path, query, body, options)
+        execute(method, path, query, body, options, retryOnUnknownOutcome)
     }
+
+    /** Type a transport failure by whether the attempt reached the wire. */
+    private fun classify(
+        e: IOException,
+        state: SendState,
+    ): NetworkException =
+        if (state.sent) {
+            RequestOutcomeUnknownException("request outcome unknown: " + (e.message ?: "no response"), e)
+        } else {
+            RequestNotSentException("request not sent: " + (e.message ?: "connection failed"), e)
+        }
 
     private fun translate(raw: RawResponse): WorkOSException {
         val parsed =

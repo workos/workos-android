@@ -64,6 +64,19 @@ public fun testClientWithStatus(
 }
 
 /**
+ * A base URL on a port nothing listens on, so every connect is refused before a
+ * request byte goes out. A started-then-stopped MockWebServer picks the port, so
+ * it is free and bound to loopback.
+ */
+public fun closedPortUrl(): String {
+    val probe = MockWebServer()
+    probe.start()
+    val url = probe.url("/").toString().trimEnd('/')
+    probe.shutdown()
+    return url
+}
+
+/**
  * Take the next request, bounded.
  *
  * `takeRequest()` blocks forever when no request arrives, so a fault where the
