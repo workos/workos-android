@@ -74,6 +74,16 @@ public sealed class SessionState {
     ) : SessionState()
 }
 
+/** A misuse of [SessionManager], as opposed to an API failure, which comes back as a [RefreshOutcome]. */
+public sealed class SessionManagerException(
+    message: String,
+) : RuntimeException(message) {
+    /** [SessionManager.refresh] was called with no stored session. */
+    public object NotSignedIn : SessionManagerException("no session is stored") {
+        private fun readResolve(): Any = NotSignedIn
+    }
+}
+
 /** The result of [SessionManager.refresh]. */
 public sealed class RefreshOutcome {
     /** The API issued a new token pair. It is stored and published. */
@@ -195,13 +205,15 @@ public class SessionManager(
 
     /**
      * Exchange the stored refresh token for a new pair now, whether or not the
-     * access token has expired. See [RefreshOutcome] for the three results.
+     * access token has expired. See [RefreshOutcome] for the three results. An
+     * API failure is always returned, never thrown. A failure of the [SessionStore]
+     * propagates as it is, so a state the store does not hold is never published.
      *
-     * @throws IllegalStateException when there is no session to refresh.
+     * @throws SessionManagerException.NotSignedIn when there is no stored session.
      */
     public suspend fun refresh(): RefreshOutcome =
         refreshMutex.withLock {
-            val current = currentTokens() ?: throw IllegalStateException("no session to refresh: call signIn() first")
+            val current = currentTokens() ?: throw SessionManagerException.NotSignedIn
             exchange(current)
         }
 

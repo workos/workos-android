@@ -5,6 +5,7 @@ import com.workos.android.helpers.InMemorySessionStore
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.RefreshOutcome
 import com.workos.android.helpers.SessionManager
+import com.workos.android.helpers.SessionManagerException
 import com.workos.android.helpers.SessionState
 import com.workos.android.helpers.SessionStore
 import com.workos.android.helpers.SessionTokens
@@ -244,6 +245,25 @@ class SessionManagerTest {
         }
 
     @Test
+    fun `accessToken restores the stored session when restore was not called`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                val valid = jwt(exp = now + 3600)
+                store.saveTokens(tokens(accessToken = valid))
+                val m = manager(clientFor(server), store)
+                assertEquals(SessionState.Unknown, m.state.value)
+
+                assertEquals(valid, m.accessToken())
+
+                assertEquals(SessionState.SignedIn(tokens(accessToken = valid)), m.state.value)
+                assertEquals(0, server.requestCount)
+            }
+        }
+
+    @Test
     fun `accessToken returns null when signed out`() =
         runTest {
             val server = MockWebServer()
@@ -385,12 +405,32 @@ class SessionManagerTest {
         }
 
     @Test
-    fun `refresh without a session throws`() =
+    fun `refresh without a session throws NotSignedIn`() =
         runTest {
             val server = MockWebServer()
             server.start()
             server.use {
-                assertFailsWith<IllegalStateException> { manager(clientFor(server)).refresh() }
+                assertFailsWith<SessionManagerException.NotSignedIn> { manager(clientFor(server)).refresh() }
+                assertEquals(0, server.requestCount)
+            }
+        }
+
+    @Test
+    fun `a store failure propagates as it is and publishes nothing`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val stale = tokens(accessToken = jwt(exp = now - 1))
+                val store = FailingSaveStore(workosJson.encodeToString(SessionTokens.serializer(), stale))
+                server.enqueue(MockResponse().setResponseCode(200).setBody(authenticateResponse(jwt(exp = now + 3600), "refresh_new")))
+                val m = manager(clientFor(server), store)
+
+                assertFailsWith<java.io.IOException> { m.refresh() }
+
+                // The API answered, but the store did not take the new pair, so the
+                // old one stays published and nothing claims the lost tokens.
+                assertEquals(SessionState.SignedIn(stale), m.state.value)
             }
         }
 
@@ -414,6 +454,17 @@ class SessionManagerTest {
                 assertEquals(0, server.requestCount)
             }
         }
+}
+
+/** A store whose save fails, to prove a store failure is not swallowed as a refresh outcome. */
+private class FailingSaveStore(
+    private val value: String,
+) : SessionStore {
+    override suspend fun load(): String? = value
+
+    override suspend fun save(serialized: String): Unit = throw java.io.IOException("disk full")
+
+    override suspend fun clear() {}
 }
 
 /** A store that reports every save, so a test can check ordering against published state. */
