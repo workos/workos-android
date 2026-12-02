@@ -55,16 +55,22 @@ dependencies {
   // against those members without re-declaring the dependency.
   api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
-  // kotlinx-datetime rather than java.time: java.time needs desugaring below API 26.
+  // kotlinx-datetime for model timestamps. The documented minimum is API 26
+  // (see README.md "Requirements"). At API 26, java.time is available without
+  // desugaring, so the choice of kotlinx-datetime is about API shape, not
+  // desugaring.
   // `api` because Instant is the type of every model timestamp field.
   api("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
 
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
 
+  // OkHttp 5 supports API 21 and later, so it sets no floor above the
+  // documented minimum of API 26. Apps that already use OkHttp 5 resolve one
+  // OkHttp version, with no 4.x to 5.x conflict.
   // `api` because OkHttpClient is the type of Configuration.okHttpClient.
   // Consumers must be able to compile against it without re-declaring the
   // dependency.
-  api("com.squareup.okhttp3:okhttp:4.12.0")
+  api("com.squareup.okhttp3:okhttp:5.5.1")
 
   // JWT verification + JWKS handling for the session helpers (hand-maintained).
   // Matches workos-kotlin so session behavior is identical across the two Kotlin SDKs.
@@ -77,7 +83,10 @@ dependencies {
 
   testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 
-  testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+  // The legacy MockWebServer artifact (package okhttp3.mockwebserver), which
+  // OkHttp 5 still publishes next to mockwebserver3. Kept on the same version
+  // as okhttp so the tests run against the OkHttp build that ships.
+  testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
 
   testImplementation(platform("org.junit:junit-bom:5.10.2"))
 
@@ -88,7 +97,8 @@ dependencies {
 
 kotlin {
   compilerOptions {
-    // minSdk 24 consumers run on JVM 17 toolchains via AGP desugaring.
+    // The documented minimum is API 26 (see README.md "Requirements"). AGP
+    // desugars JVM 17 bytecode for API 26 consumers, so JVM 17 is the target.
     jvmTarget.set(JvmTarget.JVM_17)
 
     // Fail the build on any compiler warning. The redundant-.toString()

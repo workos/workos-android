@@ -137,7 +137,7 @@ public class Transport(
         return clientFor(options).newCall(builder.build()).execute().use { response ->
             RawResponse(
                 code = response.code,
-                body = response.body?.string() ?: "",
+                body = response.body.string(),
                 retryAfterSeconds = response.header("Retry-After")?.toLongOrNull(),
                 // OkHttp's header lookup is case-insensitive, so this covers the
                 // `X-Request-Id` / `x-request-id` spellings the API uses interchangeably.
