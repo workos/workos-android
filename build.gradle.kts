@@ -67,7 +67,10 @@ dependencies {
   // OkHttp 5 supports API 21 and later, so it sets no floor above the
   // documented minimum of API 26. Apps that already use OkHttp 5 resolve one
   // OkHttp version, with no 4.x to 5.x conflict.
-  implementation("com.squareup.okhttp3:okhttp:5.5.1")
+  // `api` because OkHttpClient is the type of Configuration.okHttpClient.
+  // Consumers must be able to compile against it without re-declaring the
+  // dependency.
+  api("com.squareup.okhttp3:okhttp:5.5.1")
 
   // JWT verification + JWKS handling for the session helpers (hand-maintained).
   // Matches workos-kotlin so session behavior is identical across the two Kotlin SDKs.

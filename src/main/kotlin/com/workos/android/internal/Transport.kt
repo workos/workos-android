@@ -76,9 +76,11 @@ private class RawResponse(
 public class Transport(
     public val configuration: Configuration,
 ) {
+    // Derived from the app's client when one is supplied, so its interceptors,
+    // proxy, TLS settings, dispatcher, pool, and timeouts carry over. The SDK's
+    // call timeout is applied on top either way.
     private val client =
-        OkHttpClient
-            .Builder()
+        (configuration.okHttpClient?.newBuilder() ?: OkHttpClient.Builder())
             .callTimeout(configuration.timeoutSeconds, TimeUnit.SECONDS)
             .build()
 
