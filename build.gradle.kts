@@ -61,7 +61,10 @@ dependencies {
 
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
 
-  implementation("com.squareup.okhttp3:okhttp:4.12.0")
+  // `api` because OkHttpClient is the type of Configuration.okHttpClient.
+  // Consumers must be able to compile against it without re-declaring the
+  // dependency.
+  api("com.squareup.okhttp3:okhttp:4.12.0")
 
   // JWT verification + JWKS handling for the session helpers (hand-maintained).
   // Matches workos-kotlin so session behavior is identical across the two Kotlin SDKs.
