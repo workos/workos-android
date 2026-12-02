@@ -151,7 +151,9 @@ public sealed class RefreshOutcome {
  * - A sign-out or a sign-in during a refresh wins. The refresh compares a
  *   generation counter when its answer arrives and discards the answer when the
  *   session changed meanwhile ([RefreshOutcome.Superseded]), so a refresh can
- *   never bring back a session the user left.
+ *   never bring back a session the user left. A sign-in or a sign-out that
+ *   lands during a [restore] wins the same way: the restore then publishes
+ *   nothing and returns the state that stands.
  * - The store is written before [state] changes, on every path, so an observer
  *   never sees a session the store does not hold.
  *
@@ -187,8 +189,24 @@ public class SessionManager(
      * Read the store and publish what it holds: [SessionState.SignedIn] when it
      * holds tokens, [SessionState.SignedOut] otherwise. A value that does not
      * decode counts as no session and is cleared.
+     *
+     * The read runs outside the lock. A sign-in, a sign-out, a refresh or another
+     * restore that publishes while the read runs wins: this call then publishes
+     * nothing and returns the state that stands, so a stale read never replaces a
+     * newer session, and two first-use restores publish once.
      */
-    public suspend fun restore(): SessionState = stateMutex.withLock { restoreLocked() }
+    public suspend fun restore(): SessionState {
+        val started = stateMutex.withLock { generation }
+        val stored = store.load()
+        val tokens = stored?.let { decode(it) }
+        return stateMutex.withLock {
+            if (generation != started) return mutableState.value
+            if (stored != null && tokens == null) store.clear()
+            val next = if (tokens == null) SessionState.SignedOut else SessionState.SignedIn(tokens)
+            publish(next)
+            next
+        }
+    }
 
     /** Store and publish the tokens of a code or device exchange [response]. */
     public suspend fun signIn(response: AuthenticateResponse): SessionTokens {
@@ -205,23 +223,29 @@ public class SessionManager(
      * throws the [WorkOSException] and keeps the session, so the caller can try
      * again later. When the API answers `invalid_grant`, this signs the user out
      * and returns `null`. When the session changed during the refresh, this
-     * returns the token of the session that stands, with no second refresh.
+     * checks the session that stands from the top, once: signed out gives
+     * `null`, a valid token is returned, an expired one is refreshed once more.
+     * This never returns a token it has not checked, except after two changes
+     * in a row, when it returns the standing token rather than loop.
      */
     public suspend fun accessToken(): String? {
-        val current = currentTokens() ?: return null
-        if (!isExpired(current.accessToken)) return current.accessToken
-        val outcome =
-            try {
-                refreshShared(force = false)
-            } catch (e: SessionManagerException.NotSignedIn) {
-                return null
+        repeat(MAX_ACCESS_TOKEN_ATTEMPTS) {
+            val current = currentTokens() ?: return null
+            if (!isExpired(current.accessToken)) return current.accessToken
+            val outcome =
+                try {
+                    refreshShared(force = false)
+                } catch (e: SessionManagerException.NotSignedIn) {
+                    return null
+                }
+            when (outcome) {
+                is RefreshOutcome.Refreshed -> return outcome.tokens.accessToken
+                is RefreshOutcome.Kept -> throw outcome.cause
+                is RefreshOutcome.SignedOut -> return null
+                is RefreshOutcome.Superseded -> Unit // the session changed: check it from the top
             }
-        return when (outcome) {
-            is RefreshOutcome.Refreshed -> outcome.tokens.accessToken
-            is RefreshOutcome.Kept -> throw outcome.cause
-            is RefreshOutcome.SignedOut -> null
-            is RefreshOutcome.Superseded -> (mutableState.value as? SessionState.SignedIn)?.tokens?.accessToken
         }
+        return (mutableState.value as? SessionState.SignedIn)?.tokens?.accessToken
     }
 
     /**
@@ -250,12 +274,16 @@ public class SessionManager(
      * not start a second one.
      */
     private suspend fun refreshShared(force: Boolean): RefreshOutcome {
+        // The first-use restore runs before the lock, since its read runs outside
+        // it. A restore that lost to a concurrent publish leaves a published
+        // state behind, so the state is never Unknown once this returns.
+        if (mutableState.value is SessionState.Unknown) restore()
         var leader: CompletableDeferred<RefreshOutcome>? = null
         var snapshot: Snapshot? = null
         val shared =
             stateMutex.withLock {
                 inFlight ?: run {
-                    val current = currentTokensLocked() ?: throw SessionManagerException.NotSignedIn
+                    val current = (mutableState.value as? SessionState.SignedIn)?.tokens ?: throw SessionManagerException.NotSignedIn
                     if (!force && !isExpired(current.accessToken)) return RefreshOutcome.Refreshed(current)
                     snapshot = Snapshot(current, generation)
                     CompletableDeferred<RefreshOutcome>().also {
@@ -316,21 +344,6 @@ public class SessionManager(
         return (mutableState.value as? SessionState.SignedIn)?.tokens
     }
 
-    /** As [currentTokens], for a caller that already holds [stateMutex]. */
-    private suspend fun currentTokensLocked(): SessionTokens? {
-        if (mutableState.value is SessionState.Unknown) restoreLocked()
-        return (mutableState.value as? SessionState.SignedIn)?.tokens
-    }
-
-    private suspend fun restoreLocked(): SessionState {
-        val stored = store.load()
-        val tokens = stored?.let { decode(it) }
-        if (stored != null && tokens == null) store.clear()
-        val next = if (tokens == null) SessionState.SignedOut else SessionState.SignedIn(tokens)
-        publish(next)
-        return next
-    }
-
     private suspend fun persistLocked(tokens: SessionTokens) {
         store.save(workosJson.encodeToString(SessionTokens.serializer(), tokens))
         publish(SessionState.SignedIn(tokens))
@@ -358,6 +371,9 @@ public class SessionManager(
 
     private companion object {
         const val DEFAULT_REFRESH_LEEWAY_SECONDS = 30L
+
+        /** How often [accessToken] re-checks after the session changed under it. */
+        const val MAX_ACCESS_TOKEN_ATTEMPTS = 2
         const val MILLIS_PER_SECOND = 1000L
         const val INVALID_GRANT = "invalid_grant"
         const val ORGANIZATION_CLAIM = "org_id"

@@ -16,6 +16,7 @@ import com.workos.android.support.closedPortUrl
 import com.workos.android.support.pathOnly
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.jsonPrimitive
@@ -563,6 +564,50 @@ class SessionManagerTest {
             }
         }
 
+    @Test
+    fun `two first-use accessToken calls on a slow store share one restore and one refresh`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val backing = InMemorySessionStore()
+                backing.saveTokens(tokens(accessToken = jwt(exp = now - 1)))
+                val store = SlowLoadStore(backing, loadDelayMillis = 100)
+                val fresh = jwt(exp = now + 3600)
+                server.enqueue(MockResponse().setResponseCode(200).setBody(authenticateResponse(fresh, "refresh_new")))
+                val m = manager(clientFor(server), store)
+
+                val results = listOf(async { m.accessToken() }, async { m.accessToken() }).awaitAll()
+
+                assertEquals(listOf(fresh, fresh), results)
+                assertEquals(1, server.requestCount)
+                assertEquals(fresh, workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(store.load())).accessToken)
+            }
+        }
+
+    @Test
+    fun `a restore that completes after a signIn with another account does not overwrite it`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val backing = InMemorySessionStore()
+                backing.saveTokens(tokens(accessToken = jwt(exp = now + 3600), refreshToken = "refresh_first"))
+                val store = SlowLoadStore(backing, loadDelayMillis = 100)
+                val m = manager(clientFor(server), store)
+                val restore = async { m.restore() }
+                yield()
+                val second = jwt(exp = now + 7200)
+
+                val secondTokens = m.signIn(secondAccount(second))
+
+                assertEquals(SessionState.SignedIn(secondTokens), restore.await())
+                assertEquals(SessionState.SignedIn(secondTokens), m.state.value)
+                assertEquals(secondTokens, workosJson.decodeFromString(SessionTokens.serializer(), assertNotNull(store.load())))
+                assertEquals(0, server.requestCount)
+            }
+        }
+
     // --- signOut ----------------------------------------------------------------
 
     @Test
@@ -583,6 +628,21 @@ class SessionManagerTest {
                 assertEquals(0, server.requestCount)
             }
         }
+}
+
+/** A store whose read takes time, so a test can act while a restore is in flight. */
+private class SlowLoadStore(
+    private val delegate: SessionStore,
+    private val loadDelayMillis: Long,
+) : SessionStore {
+    override suspend fun load(): String? {
+        delay(loadDelayMillis)
+        return delegate.load()
+    }
+
+    override suspend fun save(serialized: String) = delegate.save(serialized)
+
+    override suspend fun clear() = delegate.clear()
 }
 
 /** A store whose save fails, to prove a store failure is not swallowed as a refresh outcome. */
