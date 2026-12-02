@@ -2,9 +2,13 @@
 package com.workos.android
 
 import com.workos.android.support.awaitRequest
+import com.workos.android.support.closedPortUrl
 import com.workos.android.support.headerValue
 import com.workos.android.support.testClient
 import com.workos.android.support.testClientWithStatus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -14,7 +18,9 @@ import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -288,6 +294,122 @@ class TransportBehaviorTest {
                 client(server, maxRetries = 1).organizations.list()
 
                 assertEquals(2, server.requestCount)
+            }
+        }
+
+    // --- Transport failure classification -----------------------------------
+
+    /**
+     * Nothing listens on the port, so the connect is refused before any request
+     * byte goes out: the server never saw the request, and a retry is safe.
+     *
+     * A refused port records nothing, so the retries cannot be counted at a
+     * server. The backoff sleeps are the evidence: `runTest` runs `delay` in
+     * virtual time, and two retries sleep for at least 500 + 1000 ms.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a refused connection surfaces as RequestNotSentException and is retried`() =
+        runTest {
+            val c =
+                WorkOSClient(
+                    Configuration(apiKey = "sk_test_123", baseUrl = closedPortUrl(), maxRetries = 2),
+                )
+
+            val error = runCatching { c.organizations.list() }.exceptionOrNull()
+
+            // The subclass must still match an existing `catch (e: NetworkException)`.
+            assertTrue(error is NetworkException, "expected a NetworkException, got $error")
+            assertTrue(error is RequestNotSentException, "expected RequestNotSentException, got $error")
+            assertTrue(currentTime >= 1_500, "expected two backoff delays, virtual time was $currentTime ms")
+        }
+
+    /**
+     * The server read the request and never answered. It may have processed the
+     * request, so this is an outcome-unknown failure. The default policy retries
+     * it, as the runtime contract expects for every generated call.
+     */
+    @Test
+    fun `a request with no response surfaces as RequestOutcomeUnknownException and is retried by default`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                repeat(2) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+
+                val error =
+                    runCatching {
+                        client(server, maxRetries = 0).organizations.list(
+                            requestOptions = RequestOptions(timeoutSeconds = 1, maxRetries = 1),
+                        )
+                    }.exceptionOrNull()
+
+                assertTrue(error is NetworkException, "expected a NetworkException, got $error")
+                assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
+                assertEquals(2, server.requestCount) // 1 initial + 1 retry
+            }
+        }
+
+    /**
+     * A lost response on the first attempt, then a refused connect on the
+     * retry. The first attempt may have been processed, so the call must keep
+     * reporting an unknown outcome. A `RequestNotSentException` here would tell
+     * the caller a retry is safe when it may run the operation twice.
+     *
+     * `runBlocking`, not `runTest`: the backoff must take real time, so the
+     * server shutdown lands before the retry connects. Every wait is bounded,
+     * so a regression fails the test instead of hanging it.
+     */
+    @Test
+    fun `an unknown outcome stays unknown when a later retry is not sent`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                val c = client(server, maxRetries = 1)
+                val stopper =
+                    thread {
+                        server.awaitRequest()
+                        server.shutdown()
+                    }
+
+                val error = runCatching { c.organizations.list() }.exceptionOrNull()
+
+                stopper.join(TimeUnit.SECONDS.toMillis(10))
+                assertFalse(stopper.isAlive, "the server stopper did not finish in time")
+                assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
+            }
+        }
+
+    /**
+     * `retryOnUnknownOutcome = false` is the opt-out for a call that the API would
+     * run twice on a duplicate. Nothing in the SDK passes it today. The test pins
+     * the contract for a caller that needs it.
+     */
+    @Test
+    fun `retryOnUnknownOutcome false throws at once after a lost response`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                // Two, so a wrong retry fails fast at the server instead of
+                // blocking on an empty response queue.
+                repeat(2) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+
+                val error =
+                    runCatching {
+                        client(server, maxRetries = 2).transport.execute(
+                            method = "POST",
+                            path = "organizations",
+                            query = emptyList(),
+                            body = null,
+                            retryOnUnknownOutcome = false,
+                        )
+                    }.exceptionOrNull()
+
+                assertTrue(error is RequestOutcomeUnknownException, "expected RequestOutcomeUnknownException, got $error")
+                assertEquals(1, server.requestCount)
             }
         }
 

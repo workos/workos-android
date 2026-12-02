@@ -114,11 +114,38 @@ public class ApiException(
     raw: JsonElement? = null,
 ) : WorkOSException(s, m, c, r, p, raw)
 
-/** A connection-level failure (DNS, TCP reset, timeout). */
-public class NetworkException(
+/**
+ * A connection-level failure (DNS, TCP reset, timeout).
+ *
+ * The transport always throws one of the two subclasses, so a caller can tell a
+ * request the server never saw from a request with an unknown outcome:
+ * [RequestNotSentException] and [RequestOutcomeUnknownException]. Catch this
+ * class to treat both the same way.
+ */
+public open class NetworkException(
     m: String,
     cause: IOException,
 ) : WorkOSException(0, m, cause = cause)
+
+/**
+ * The failure happened before the client wrote any request bytes: DNS lookup,
+ * TCP connect refused or timed out, TLS handshake. The server did not see the
+ * request. A retry is safe for every operation.
+ */
+public class RequestNotSentException(
+    m: String,
+    cause: IOException,
+) : NetworkException(m, cause)
+
+/**
+ * The request reached the network layer, but the response never arrived or was
+ * cut: read timeout, connection reset, truncated body. The server may have
+ * processed the request. A retry of a non-idempotent call can run it twice.
+ */
+public class RequestOutcomeUnknownException(
+    m: String,
+    cause: IOException,
+) : NetworkException(m, cause)
 
 /** The response body could not be decoded into the expected type. */
 public class DecodingException(
