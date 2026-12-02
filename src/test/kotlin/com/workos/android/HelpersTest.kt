@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -27,6 +28,7 @@ import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -209,6 +211,111 @@ class HelpersTest {
 
             val body = server.awaitRequest().bodyJson()
             assertEquals(setOf("grant_type", "client_id", "refresh_token"), body.keys)
+        }
+
+    @Test
+    fun `H19 create maps its settings onto the configuration`() {
+        val appClient = OkHttpClient.Builder().build()
+
+        val public =
+            PublicClient.create(
+                clientId = "client_123",
+                baseUrl = "https://api.example.test",
+                timeoutSeconds = 5,
+                maxRetries = 1,
+                okHttpClient = appClient,
+            )
+
+        val configuration = public.client.configuration
+        assertEquals("", configuration.apiKey)
+        assertEquals("client_123", configuration.clientId)
+        assertEquals("https://api.example.test", configuration.baseUrl)
+        assertEquals(5L, configuration.timeoutSeconds)
+        assertEquals(1, configuration.maxRetries)
+        assertSame(appClient, configuration.okHttpClient)
+    }
+
+    @Test
+    fun `H19 create from a configuration keeps that configuration`() {
+        val configuration = Configuration(apiKey = "", clientId = "client_123", maxRetries = 0)
+
+        val public = PublicClient.create(configuration)
+
+        assertSame(configuration, public.client.configuration)
+        assertEquals("client_123", public.clientId)
+    }
+
+    @Test
+    fun `H19 create from a configuration rejects an api key`() {
+        // A public client must never carry an API key: an APK is extractable.
+        assertFailsWith<IllegalArgumentException> {
+            PublicClient.create(Configuration(apiKey = "sk_test_123", clientId = "client_123"))
+        }
+    }
+
+    @Test
+    fun `H19 create from a configuration requires a client id`() {
+        assertFailsWith<IllegalArgumentException> {
+            PublicClient.create(Configuration(apiKey = ""))
+        }
+    }
+
+    @Test
+    fun `H19 authenticateWithCode passes request options through`() =
+        runTest {
+            val (public, server) = publicClientResponding(AUTHENTICATE_RESPONSE)
+            server.use {
+                public.authenticateWithCode(
+                    code = "code_123",
+                    codeVerifier = "verifier_123",
+                    options = RequestOptions(headers = mapOf("X-App-Trace" to "trace_123")),
+                )
+
+                assertEquals("trace_123", server.awaitRequest().headerValue("X-App-Trace"))
+            }
+        }
+
+    @Test
+    fun `H19 authenticateWithRefreshToken passes request options through`() =
+        runTest {
+            val (public, server) = publicClientResponding(AUTHENTICATE_RESPONSE)
+            server.use {
+                public.authenticateWithRefreshToken(
+                    refreshToken = "refresh_123",
+                    options = RequestOptions(headers = mapOf("X-App-Trace" to "trace_123")),
+                )
+
+                assertEquals("trace_123", server.awaitRequest().headerValue("X-App-Trace"))
+            }
+        }
+
+    @Test
+    fun `H19 authenticateWithRefreshToken honors maxRetries from request options`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(MockResponse().setResponseCode(503).setBody("""{"message":"unavailable"}"""))
+                // The factory default allows retries; only the per-request override can
+                // turn them off, so a single request proves the option reached the transport.
+                val public =
+                    PublicClient.create(
+                        clientId = "client_123",
+                        baseUrl = server.url("/").toString().trimEnd('/'),
+                        timeoutSeconds = 2,
+                    )
+
+                val error =
+                    runCatching {
+                        public.authenticateWithRefreshToken(
+                            refreshToken = "refresh_123",
+                            options = RequestOptions(maxRetries = 0),
+                        )
+                    }.exceptionOrNull()
+
+                assertTrue(error is ServerException, "expected ServerException, got $error")
+                assertEquals(1, server.requestCount)
+            }
         }
 
     private fun publicClientResponding(body: String): Pair<PublicClient, MockWebServer> {

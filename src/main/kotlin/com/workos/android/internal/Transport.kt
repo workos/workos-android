@@ -113,9 +113,11 @@ private object SendMarker : Interceptor {
 public class Transport(
     public val configuration: Configuration,
 ) {
+    // Derived from the app's client when one is supplied, so its interceptors,
+    // proxy, TLS settings, dispatcher, pool, and timeouts carry over. The SDK's
+    // call timeout is applied on top either way.
     private val client =
-        OkHttpClient
-            .Builder()
+        (configuration.okHttpClient?.newBuilder() ?: OkHttpClient.Builder())
             .callTimeout(configuration.timeoutSeconds, TimeUnit.SECONDS)
             .addNetworkInterceptor(SendMarker)
             .build()
@@ -175,7 +177,7 @@ public class Transport(
         return clientFor(options).newCall(builder.build()).execute().use { response ->
             RawResponse(
                 code = response.code,
-                body = response.body?.string() ?: "",
+                body = response.body.string(),
                 retryAfterSeconds = response.header("Retry-After")?.toLongOrNull(),
                 // OkHttp's header lookup is case-insensitive, so this covers the
                 // `X-Request-Id` / `x-request-id` spellings the API uses interchangeably.

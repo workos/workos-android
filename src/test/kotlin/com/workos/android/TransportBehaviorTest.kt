@@ -9,10 +9,13 @@ import com.workos.android.support.testClientWithStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.Test
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -29,11 +32,15 @@ class TransportBehaviorTest {
     private fun client(
         server: MockWebServer,
         maxRetries: Int = 0,
+        timeoutSeconds: Long = 60,
+        okHttpClient: OkHttpClient? = null,
     ) = WorkOSClient(
         Configuration(
             apiKey = "sk_test_123",
             baseUrl = server.url("/").toString().trimEnd('/'),
+            timeoutSeconds = timeoutSeconds,
             maxRetries = maxRetries,
+            okHttpClient = okHttpClient,
         ),
     )
 
@@ -420,6 +427,100 @@ class TransportBehaviorTest {
             server.use {
                 val error = runCatching { client.organizations.get("org_missing") }.exceptionOrNull()
                 assertNull((error as? WorkOSException)?.requestId)
+            }
+        }
+
+    // --- App-supplied OkHttpClient -------------------------------------------
+
+    /**
+     * The SDK's client is derived from the app's via `newBuilder()`, so an
+     * application interceptor the app registered runs on SDK requests too. The
+     * header it adds reaching the wire is the proof.
+     */
+    @Test
+    fun `an app-supplied OkHttpClient's interceptors run on SDK requests`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+                val appClient =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor { chain ->
+                            chain.proceed(
+                                chain
+                                    .request()
+                                    .newBuilder()
+                                    .header("X-App-Trace", "trace_123")
+                                    .build(),
+                            )
+                        }.build()
+
+                client(server, okHttpClient = appClient).organizations.list()
+
+                assertEquals("trace_123", server.awaitRequest().headerValue("X-App-Trace"))
+            }
+        }
+
+    /**
+     * The app's proxy setting carries over as well. The mock server stands in for
+     * the proxy: a request sent through an HTTP proxy carries the absolute target
+     * URL on its request line, so the line itself shows the SDK went through it.
+     */
+    @Test
+    fun `an app-supplied OkHttpClient's proxy is used for SDK requests`() =
+        runTest {
+            val proxy = MockWebServer()
+            proxy.start()
+            proxy.use {
+                proxy.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+                val appClient =
+                    OkHttpClient
+                        .Builder()
+                        .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxy.hostName, proxy.port)))
+                        .build()
+                val c =
+                    WorkOSClient(
+                        Configuration(
+                            apiKey = "sk_test_123",
+                            baseUrl = "http://api.example.invalid",
+                            maxRetries = 0,
+                            okHttpClient = appClient,
+                        ),
+                    )
+
+                c.organizations.list()
+
+                assertEquals("GET http://api.example.invalid/organizations HTTP/1.1", proxy.awaitRequest().requestLine)
+            }
+        }
+
+    /**
+     * `Configuration.timeoutSeconds` is applied on top of the app's client. The
+     * app's own call timeout would let this slow response through; only the SDK's
+     * shorter one can cut it off.
+     */
+    @Test
+    fun `configuration timeoutSeconds is the call timeout even with an app-supplied OkHttpClient`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody("""{"data":[],"list_metadata":{}}""")
+                        .setBodyDelay(5, TimeUnit.SECONDS),
+                )
+                val appClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+
+                val error =
+                    runCatching {
+                        client(server, maxRetries = 0, timeoutSeconds = 1, okHttpClient = appClient).organizations.list()
+                    }.exceptionOrNull()
+
+                assertTrue(error is NetworkException, "expected NetworkException, got $error")
             }
         }
 }
