@@ -2,6 +2,7 @@
 package com.workos.android.authkit
 
 import android.content.SharedPreferences
+import java.io.IOException
 
 /**
  * The state of a sign-in that is waiting for its redirect. It is written before
@@ -21,8 +22,15 @@ internal data class PendingSignIn(
     val completion: String?,
 )
 
+/**
+ * Keeps at most one [PendingSignIn]. Every write is synchronous (`commit`) and
+ * a failed write throws, so a caller never opens a browser against state that
+ * is not on disk. The `state` identifies a record: a clear that names the
+ * record it loaded leaves a newer record alone.
+ */
 internal class PendingSignInStore(
     private val prefs: SharedPreferences,
+    private val name: String = AuthKitLauncher.PREFS_NAME,
 ) {
     fun load(): PendingSignIn? {
         val codeVerifier = prefs.getString(KEY_VERIFIER, null) ?: return null
@@ -33,27 +41,49 @@ internal class PendingSignInStore(
         return PendingSignIn(codeVerifier, state, redirectUri, startedAt, completion)
     }
 
-    /** Synchronous (`commit`), so the state is on disk before the browser opens. */
+    /** @throws IOException when the preferences could not be written. */
     fun save(pending: PendingSignIn) {
-        prefs
-            .edit()
-            .putString(KEY_VERIFIER, pending.codeVerifier)
-            .putString(KEY_STATE, pending.state)
-            .putString(KEY_REDIRECT_URI, pending.redirectUri)
-            .putLong(KEY_STARTED_AT, pending.startedAt)
-            .putString(KEY_COMPLETION, pending.completion)
-            .commit()
+        write(
+            prefs
+                .edit()
+                .putString(KEY_VERIFIER, pending.codeVerifier)
+                .putString(KEY_STATE, pending.state)
+                .putString(KEY_REDIRECT_URI, pending.redirectUri)
+                .putLong(KEY_STARTED_AT, pending.startedAt)
+                .putString(KEY_COMPLETION, pending.completion),
+        )
     }
 
+    /** @throws IOException when the preferences could not be written. */
     fun clear() {
-        prefs
-            .edit()
-            .remove(KEY_VERIFIER)
-            .remove(KEY_STATE)
-            .remove(KEY_REDIRECT_URI)
-            .remove(KEY_STARTED_AT)
-            .remove(KEY_COMPLETION)
-            .commit()
+        write(
+            prefs
+                .edit()
+                .remove(KEY_VERIFIER)
+                .remove(KEY_STATE)
+                .remove(KEY_REDIRECT_URI)
+                .remove(KEY_STARTED_AT)
+                .remove(KEY_COMPLETION),
+        )
+    }
+
+    /** Whether the stored record is still [record], by its `state`. */
+    fun isOwned(record: PendingSignIn): Boolean = load()?.state == record.state
+
+    /**
+     * Clear the store only while it still holds [record]. Returns false, and
+     * leaves the store alone, when a newer record replaced it or it is gone.
+     *
+     * @throws IOException when the preferences could not be written.
+     */
+    fun clearIfOwned(record: PendingSignIn): Boolean {
+        if (!isOwned(record)) return false
+        clear()
+        return true
+    }
+
+    private fun write(editor: SharedPreferences.Editor) {
+        if (!editor.commit()) throw IOException("could not write $name")
     }
 
     private companion object {

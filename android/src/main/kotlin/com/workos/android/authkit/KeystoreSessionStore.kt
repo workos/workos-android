@@ -9,6 +9,7 @@ import android.util.Base64
 import com.workos.android.helpers.SessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -27,18 +28,29 @@ import javax.crypto.spec.GCMParameterSpec
  * works too. A value that fails to decrypt, for example after the key was lost
  * or the preferences were edited, reads as no session.
  *
+ * Every write is synchronous (`commit`), and a write that fails throws an
+ * [IOException], so a caller never takes a session as stored when it is not.
+ *
  * [keyProvider] exists for tests, which pass a software key. Production code
  * keeps the default, the Keystore.
  */
-public class KeystoreSessionStore(
-    context: Context,
-    clientId: String,
-    keyAlias: String = "$DEFAULT_KEY_ALIAS.$clientId",
-    prefsName: String = "$DEFAULT_PREFS_NAME.$clientId",
-    keyProvider: () -> SecretKey = { keystoreKey(keyAlias) },
+public class KeystoreSessionStore internal constructor(
+    private val prefs: SharedPreferences,
+    private val prefsName: String,
+    keyProvider: () -> SecretKey,
 ) : SessionStore {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+    public constructor(
+        context: Context,
+        clientId: String,
+        keyAlias: String = "$DEFAULT_KEY_ALIAS.$clientId",
+        prefsName: String = "$DEFAULT_PREFS_NAME.$clientId",
+        keyProvider: () -> SecretKey = { keystoreKey(keyAlias) },
+    ) : this(
+        prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+        prefsName = prefsName,
+        keyProvider = keyProvider,
+    )
+
     private val key: SecretKey by lazy(keyProvider)
 
     override suspend fun load(): String? =
@@ -52,28 +64,35 @@ public class KeystoreSessionStore(
             }.getOrNull()
         }
 
-    /** Synchronous (`commit`), so the session is on disk before the manager publishes it. */
+    /** @throws IOException when the preferences could not be written. */
     override suspend fun save(serialized: String) {
         withContext(Dispatchers.IO) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val ciphertext = cipher.doFinal(serialized.toByteArray(Charsets.UTF_8))
-            prefs
-                .edit()
-                .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .putString(KEY_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
-                .commit()
+            write(
+                prefs
+                    .edit()
+                    .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                    .putString(KEY_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP)),
+            )
         }
     }
 
+    /** @throws IOException when the preferences could not be written. */
     override suspend fun clear() {
         withContext(Dispatchers.IO) {
-            prefs
-                .edit()
-                .remove(KEY_IV)
-                .remove(KEY_CIPHERTEXT)
-                .commit()
+            write(
+                prefs
+                    .edit()
+                    .remove(KEY_IV)
+                    .remove(KEY_CIPHERTEXT),
+            )
         }
+    }
+
+    private fun write(editor: SharedPreferences.Editor) {
+        if (!editor.commit()) throw IOException("could not write $prefsName")
     }
 
     public companion object {

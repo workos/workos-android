@@ -149,6 +149,11 @@ tells that case from a cold start; call `launcher.cancel()` to clear it. An app
 that opens the URL itself calls `launcher.prepare()` instead of `start` and
 passes its own redirect intent to `complete`.
 
+A redirect is accepted only when its `state` matches the pending sign-in. A
+stray redirect from another app never clears it. When a newer sign-in starts
+while an older one exchanges its code, the newer one wins and the older
+`complete` throws `AuthKitSignInException.Superseded`.
+
 ## Use your app's OkHttpClient
 
 Pass your app's `OkHttpClient` to the SDK. The SDK derives its own client from it

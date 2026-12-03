@@ -3,14 +3,18 @@ package com.workos.android.authkit
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.workos.android.helpers.PublicClient
+import com.workos.android.helpers.SessionManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -22,6 +26,36 @@ class KeystoreSessionStoreTest {
     private val softwareKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     private fun store(): KeystoreSessionStore = KeystoreSessionStore(context, "client_123", keyProvider = { softwareKey })
+
+    private fun failingStore(): KeystoreSessionStore =
+        KeystoreSessionStore(
+            prefs = FailingPreferences(context.getSharedPreferences("failing", Context.MODE_PRIVATE)),
+            prefsName = "failing",
+            keyProvider = { softwareKey },
+        )
+
+    @Test
+    fun `a failed write throws instead of looking stored`() {
+        runBlocking {
+            val store = failingStore()
+
+            val saveError = assertFailsWith<IOException> { store.save("session") }
+            val clearError = assertFailsWith<IOException> { store.clear() }
+
+            assertEquals("could not write failing", saveError.message)
+            assertEquals("could not write failing", clearError.message)
+            assertNull(store.load())
+        }
+    }
+
+    @Test
+    fun `SessionManager signOut propagates a failed clear`() {
+        runBlocking {
+            val sessions = SessionManager(PublicClient.create(clientId = "client_123"), failingStore())
+
+            assertFailsWith<IOException> { sessions.signOut() }
+        }
+    }
 
     @Test
     fun `round-trips a session through a new store instance`() {

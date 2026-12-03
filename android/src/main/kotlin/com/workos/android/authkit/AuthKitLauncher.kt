@@ -10,6 +10,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.SessionManager
 import com.workos.android.models.AuthenticateResponse
+import java.io.IOException
 
 /**
  * Runs the AuthKit sign-in in a Custom Tab and completes it from the redirect.
@@ -30,6 +31,12 @@ import com.workos.android.models.AuthenticateResponse
  * receives the redirect and forwards it to the completion Activity under
  * [EXTRA_REDIRECT].
  *
+ * [AuthKitRedirectActivity] is exported, so any app can send it a URL. A
+ * redirect is accepted only when its `state` matches the pending sign-in; a
+ * stray redirect never clears the pending sign-in. When a newer sign-in starts
+ * while an older one exchanges its code, the newer one wins and the older
+ * `complete` throws [AuthKitSignInException.Superseded].
+ *
  * An app that opens the URL itself and receives the redirect with its own
  * intent-filter uses [prepare] instead of [start], and passes the received
  * intent to [complete] as well.
@@ -38,17 +45,30 @@ import com.workos.android.models.AuthenticateResponse
  * resumes, [isPending] tells that case from a cold start, and [cancel] clears
  * the state.
  */
-public class AuthKitLauncher(
-    context: Context,
+public class AuthKitLauncher internal constructor(
+    private val store: PendingSignInStore,
     private val client: PublicClient,
     private val redirectUri: String,
-    private val sessions: SessionManager? = null,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val sessions: SessionManager?,
+    private val now: () -> Long,
 ) {
-    private val store =
-        PendingSignInStore(
-            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-        )
+    public constructor(
+        context: Context,
+        client: PublicClient,
+        redirectUri: String,
+        sessions: SessionManager? = null,
+        now: () -> Long = System::currentTimeMillis,
+    ) : this(
+        store =
+            PendingSignInStore(
+                context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+                PREFS_NAME,
+            ),
+        client = client,
+        redirectUri = redirectUri,
+        sessions = sessions,
+        now = now,
+    )
 
     /** Whether a sign-in has started and has not completed or been canceled. */
     public val isPending: Boolean
@@ -59,7 +79,10 @@ public class AuthKitLauncher(
      *
      * [completion] is the Activity that receives the redirect; it must handle
      * `onNewIntent` or read the intent in `onCreate` and call [complete]. The
-     * state is written before the browser opens.
+     * state is written before the browser opens; when the write fails, the
+     * browser does not open.
+     *
+     * @throws IOException when the pending state could not be written.
      */
     public fun start(
         activity: Activity,
@@ -77,6 +100,8 @@ public class AuthKitLauncher(
      * With a [completion], [AuthKitRedirectActivity] forwards the redirect to
      * that Activity. Without one, the app receives the redirect with its own
      * intent-filter and passes the intent to [complete].
+     *
+     * @throws IOException when the pending state could not be written.
      */
     public fun prepare(
         options: AuthorizationOptions = AuthorizationOptions(),
@@ -104,7 +129,11 @@ public class AuthKitLauncher(
         return Uri.parse(authorization.url)
     }
 
-    /** Forget the pending sign-in, for example after the user closed the browser. */
+    /**
+     * Forget the pending sign-in, for example after the user closed the browser.
+     *
+     * @throws IOException when the pending state could not be cleared.
+     */
     public fun cancel() {
         store.clear()
     }
@@ -113,21 +142,26 @@ public class AuthKitLauncher(
      * Complete the sign-in from the redirect the intent carries.
      *
      * Reads the redirect from [EXTRA_REDIRECT], or from the intent data when the
-     * app receives the redirect itself. Checks the state, exchanges the code
-     * with the stored verifier, and, when a [SessionManager] was given, signs
-     * the session in before returning.
+     * app receives the redirect itself. A redirect is this sign-in's answer only
+     * when its `state` matches the pending one. Then the code is exchanged with
+     * the stored verifier and, when a [SessionManager] was given, the session
+     * is signed in before the response is returned.
      *
-     * The pending state is cleared on every path that ends the sign-in: success,
-     * a state mismatch, an OAuth error, and a failed exchange, including a
-     * thrown [com.workos.android.WorkOSException]. A code is single use, so
-     * after a transient network failure the app starts the sign-in again. Only
-     * an intent with no usable redirect keeps the pending state.
+     * The pending sign-in is cleared only on a path that ends it, and only
+     * while it is still the pending one: success, an OAuth error with a
+     * matching state, and a failed exchange, including a thrown
+     * [com.workos.android.WorkOSException]. A code is single use, so after a
+     * transient network failure the app starts the sign-in again. A redirect
+     * with a missing or foreign `state` never clears the pending sign-in, so a
+     * stray redirect from another app cannot cancel it.
      *
      * @throws AuthKitSignInException.NoPendingSignIn when no sign-in is pending.
-     * @throws AuthKitSignInException.InvalidRedirect when the intent carries no redirect, or one with neither a code nor an error; the pending sign-in is kept.
-     * @throws AuthKitSignInException.StateMismatch when the state differs from the pending one.
-     * @throws AuthKitSignInException.Denied when AuthKit answered with an OAuth error.
+     * @throws AuthKitSignInException.InvalidRedirect when the intent carries no redirect, one with neither a code nor an error, or an error for another state; the pending sign-in is kept.
+     * @throws AuthKitSignInException.StateMismatch when the redirect carries a code with a missing or foreign state; the pending sign-in is kept.
+     * @throws AuthKitSignInException.Denied when AuthKit answered the pending sign-in with an OAuth error.
+     * @throws AuthKitSignInException.Superseded when a newer sign-in started during the exchange; the newer one is kept.
      * @throws com.workos.android.WorkOSException when the code exchange fails.
+     * @throws IOException when the pending state could not be cleared, or the session could not be stored.
      */
     public suspend fun complete(intent: Intent): AuthenticateResponse {
         val pending = store.load() ?: throw AuthKitSignInException.NoPendingSignIn
@@ -138,21 +172,27 @@ public class AuthKitLauncher(
         when (val result = RedirectResult.parse(redirect)) {
             is RedirectResult.Invalid -> throw AuthKitSignInException.InvalidRedirect
             is RedirectResult.Error -> {
-                store.clear()
+                // An error for another state is not this sign-in's answer.
+                if (result.state != pending.state) throw AuthKitSignInException.InvalidRedirect
+                store.clearIfOwned(pending)
                 throw AuthKitSignInException.Denied(result.error, result.description)
             }
             is RedirectResult.Code -> {
-                if (result.state != pending.state) {
-                    store.clear()
-                    throw AuthKitSignInException.StateMismatch
-                }
+                if (result.state != pending.state) throw AuthKitSignInException.StateMismatch
                 val response =
                     try {
                         client.authenticateWithCode(code = result.code, codeVerifier = pending.codeVerifier)
-                    } finally {
-                        store.clear()
+                    } catch (e: Exception) {
+                        // Only this sign-in's record is cleared; a newer one is kept.
+                        if (!store.clearIfOwned(pending)) throw AuthKitSignInException.Superseded
+                        throw e
                     }
-                sessions?.signIn(response)
+                if (!store.isOwned(pending)) throw AuthKitSignInException.Superseded
+                try {
+                    sessions?.signIn(response)
+                } finally {
+                    store.clearIfOwned(pending)
+                }
                 return response
             }
         }

@@ -72,8 +72,10 @@ public class PublicClient private constructor(
      *
      * The optional parameters are the ones the generated authorization URL
      * accepts: a provider, a connection, an organization, an email hint, a
-     * domain hint and a screen hint.
+     * domain hint and a screen hint. `@JvmOverloads` keeps the one-argument
+     * entry point that compiled callers of earlier releases link against.
      */
+    @JvmOverloads
     public fun getAuthorizationUrlWithPkce(
         redirectUri: String,
         provider: UserManagementAuthenticationProvider? = null,

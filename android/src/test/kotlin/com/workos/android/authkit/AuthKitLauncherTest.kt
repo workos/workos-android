@@ -12,7 +12,10 @@ import com.workos.android.helpers.InMemorySessionStore
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.SessionManager
 import com.workos.android.helpers.SessionState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -26,8 +29,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -65,6 +70,19 @@ class AuthKitLauncherTest {
 
     private fun launcher(sessions: SessionManager? = null): AuthKitLauncher =
         AuthKitLauncher(context, client(), "myapp://callback", sessions, now = { 1_700_000_000_000L })
+
+    private fun launcherWithFailingStore(): AuthKitLauncher =
+        AuthKitLauncher(
+            store =
+                PendingSignInStore(
+                    FailingPreferences(context.getSharedPreferences(AuthKitLauncher.PREFS_NAME, Context.MODE_PRIVATE)),
+                    "failing",
+                ),
+            client = client(),
+            redirectUri = "myapp://callback",
+            sessions = null,
+            now = { 1_700_000_000_000L },
+        )
 
     private fun pending(): PendingSignIn =
         assertNotNull(PendingSignInStore(context.getSharedPreferences(AuthKitLauncher.PREFS_NAME, Context.MODE_PRIVATE)).load())
@@ -142,33 +160,150 @@ class AuthKitLauncherTest {
     }
 
     @Test
-    fun `a state mismatch throws and clears the pending sign-in`() {
+    fun `a code with a foreign or missing state throws StateMismatch and keeps the pending sign-in`() {
         runBlocking {
             val launcher = launcher()
             launcher.prepare()
+            val pending = pending()
 
-            val error = runCatching { launcher.complete(redirectIntent("myapp://callback?code=c&state=other")) }.exceptionOrNull()
+            val foreign = runCatching { launcher.complete(redirectIntent("myapp://callback?code=c&state=other")) }.exceptionOrNull()
+            val missing = runCatching { launcher.complete(redirectIntent("myapp://callback?code=c")) }.exceptionOrNull()
 
-            assertIs<AuthKitSignInException.StateMismatch>(error)
+            assertIs<AuthKitSignInException.StateMismatch>(foreign)
+            assertIs<AuthKitSignInException.StateMismatch>(missing)
             assertEquals(0, server.requestCount)
-            assertFalse(launcher.isPending)
+            assertEquals(pending, pending())
         }
     }
 
     @Test
-    fun `an OAuth error redirect throws Denied and clears the pending sign-in`() {
+    fun `an OAuth error for the pending state throws Denied and clears the pending sign-in`() {
         runBlocking {
             val launcher = launcher()
             launcher.prepare()
+            val state = pending().state
 
             val error =
                 runCatching {
-                    launcher.complete(redirectIntent("myapp://callback?error=access_denied&error_description=User%20declined"))
+                    launcher.complete(
+                        redirectIntent("myapp://callback?error=access_denied&error_description=User%20declined&state=$state"),
+                    )
                 }.exceptionOrNull()
 
             assertEquals(AuthKitSignInException.Denied("access_denied", "User declined"), error)
             assertFalse(launcher.isPending)
         }
+    }
+
+    @Test
+    fun `an OAuth error for a foreign or missing state throws InvalidRedirect and keeps the pending sign-in`() {
+        runBlocking {
+            val launcher = launcher()
+            launcher.prepare()
+            val pending = pending()
+
+            val foreign =
+                runCatching {
+                    launcher.complete(redirectIntent("myapp://callback?error=access_denied&state=other"))
+                }.exceptionOrNull()
+            val missing =
+                runCatching {
+                    launcher.complete(redirectIntent("myapp://callback?error=access_denied&error_description=User%20declined"))
+                }.exceptionOrNull()
+
+            assertIs<AuthKitSignInException.InvalidRedirect>(foreign)
+            assertIs<AuthKitSignInException.InvalidRedirect>(missing)
+            assertEquals(pending, pending())
+        }
+    }
+
+    @Test
+    fun `a newer sign-in started during the exchange wins`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS).setBody(AUTHENTICATE_RESPONSE))
+            val sessions = SessionManager(client(), InMemorySessionStore())
+            val launcher = launcher(sessions)
+            launcher.prepare()
+            val first = pending()
+
+            // The older complete fails on its own; supervisorScope keeps that from failing the test scope.
+            val (second, error) =
+                supervisorScope {
+                    val completion =
+                        async(Dispatchers.IO) { launcher.complete(redirectIntent("myapp://callback?code=c&state=${first.state}")) }
+                    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    launcher.prepare()
+                    pending() to runCatching { completion.await() }.exceptionOrNull()
+                }
+
+            assertIs<AuthKitSignInException.Superseded>(error)
+            assertEquals(second, pending())
+            assertFalse(sessions.state.value is SessionState.SignedIn)
+        }
+    }
+
+    @Test
+    fun `a failed exchange keeps a newer sign-in and throws Superseded`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(500).setHeadersDelay(2, TimeUnit.SECONDS).setBody("{}"))
+            val launcher = launcher()
+            launcher.prepare()
+            val first = pending()
+
+            val (second, error) =
+                supervisorScope {
+                    val completion =
+                        async(Dispatchers.IO) { launcher.complete(redirectIntent("myapp://callback?code=c&state=${first.state}")) }
+                    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    launcher.prepare()
+                    pending() to runCatching { completion.await() }.exceptionOrNull()
+                }
+
+            assertIs<AuthKitSignInException.Superseded>(error)
+            assertEquals(second, pending())
+        }
+    }
+
+    @Test
+    fun `a session store failure after the exchange clears the pending sign-in and rethrows`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))
+            val failingStore =
+                KeystoreSessionStore(
+                    prefs = FailingPreferences(context.getSharedPreferences("failing", Context.MODE_PRIVATE)),
+                    prefsName = "failing",
+                    keyProvider = {
+                        javax.crypto.KeyGenerator
+                            .getInstance("AES")
+                            .apply { init(256) }
+                            .generateKey()
+                    },
+                )
+            val launcher = launcher(SessionManager(client(), failingStore))
+            launcher.prepare()
+
+            val error =
+                runCatching {
+                    launcher.complete(
+                        redirectIntent("myapp://callback?code=c&state=${pending().state}"),
+                    )
+                }.exceptionOrNull()
+
+            assertIs<IOException>(error)
+            assertFalse(launcher.isPending)
+        }
+    }
+
+    @Test
+    fun `a failed write of the pending state propagates and the browser does not open`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val launcher = launcherWithFailingStore()
+
+        val error = assertFailsWith<IOException> { launcher.start(activity, completion) }
+
+        assertEquals("could not write failing", error.message)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertFalse(launcher.isPending)
     }
 
     @Test
@@ -211,7 +346,7 @@ class AuthKitLauncherTest {
     }
 
     @Test
-    fun `a failed exchange rethrows and clears the pending sign-in`() {
+    fun `a failed exchange of the pending sign-in rethrows and clears it`() {
         runBlocking {
             val launcher = launcher()
             launcher.prepare()

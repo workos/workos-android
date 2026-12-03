@@ -5,12 +5,15 @@ package com.workos.android.authkit
 public sealed class AuthKitSignInException(
     message: String,
 ) : RuntimeException(message) {
-    /** The redirect carried a `state` that does not match the pending sign-in. */
+    /**
+     * The redirect carries a code, but its `state` is missing or does not match
+     * the pending sign-in. The pending sign-in is kept.
+     */
     public object StateMismatch : AuthKitSignInException("the redirect state does not match the pending sign-in") {
         private fun readResolve(): Any = StateMismatch
     }
 
-    /** AuthKit answered with an OAuth error instead of a code. */
+    /** AuthKit answered the pending sign-in with an OAuth error instead of a code. */
     public data class Denied(
         /** The OAuth `error` parameter, for example `access_denied`. */
         val error: String,
@@ -24,10 +27,21 @@ public sealed class AuthKitSignInException(
     }
 
     /**
-     * The intent carries no AuthKit redirect, or a redirect with neither a
-     * `code` nor an `error`. The pending sign-in is kept.
+     * The intent carries no redirect for the pending sign-in: no redirect at
+     * all, one with neither a `code` nor an `error`, or an `error` whose
+     * `state` is missing or belongs to another sign-in. The pending sign-in is
+     * kept.
      */
-    public object InvalidRedirect : AuthKitSignInException("the intent carries no AuthKit redirect") {
+    public object InvalidRedirect : AuthKitSignInException("the intent carries no redirect for the pending sign-in") {
         private fun readResolve(): Any = InvalidRedirect
+    }
+
+    /**
+     * A newer sign-in started while this one exchanged its code. The newer
+     * sign-in is kept; this one's result is dropped and the session is not
+     * signed in.
+     */
+    public object Superseded : AuthKitSignInException("the sign-in was replaced by a newer one while the code was exchanged") {
+        private fun readResolve(): Any = Superseded
     }
 }
