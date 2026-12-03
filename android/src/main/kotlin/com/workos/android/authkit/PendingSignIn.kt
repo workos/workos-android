@@ -27,11 +27,16 @@ internal data class PendingSignIn(
  * a failed write throws, so a caller never opens a browser against state that
  * is not on disk. The `state` identifies a record: a clear that names the
  * record it loaded leaves a newer record alone.
+ *
+ * Every method holds the store's monitor, so a check and the write that
+ * depends on it ([clearIfOwned]) are one step: a [save] from another thread
+ * lands before the check or after the clear, never between them.
  */
 internal class PendingSignInStore(
     private val prefs: SharedPreferences,
     private val name: String = AuthKitLauncher.PREFS_NAME,
 ) {
+    @Synchronized
     fun load(): PendingSignIn? {
         val codeVerifier = prefs.getString(KEY_VERIFIER, null) ?: return null
         val state = prefs.getString(KEY_STATE, null) ?: return null
@@ -42,6 +47,7 @@ internal class PendingSignInStore(
     }
 
     /** @throws IOException when the preferences could not be written. */
+    @Synchronized
     fun save(pending: PendingSignIn) {
         write(
             prefs
@@ -55,6 +61,7 @@ internal class PendingSignInStore(
     }
 
     /** @throws IOException when the preferences could not be written. */
+    @Synchronized
     fun clear() {
         write(
             prefs
@@ -68,6 +75,7 @@ internal class PendingSignInStore(
     }
 
     /** Whether the stored record is still [record], by its `state`. */
+    @Synchronized
     fun isOwned(record: PendingSignIn): Boolean = load()?.state == record.state
 
     /**
@@ -76,6 +84,7 @@ internal class PendingSignInStore(
      *
      * @throws IOException when the preferences could not be written.
      */
+    @Synchronized
     fun clearIfOwned(record: PendingSignIn): Boolean {
         if (!isOwned(record)) return false
         clear()
