@@ -1,6 +1,8 @@
 // @oagen-ignore-file
 package com.workos.android
 
+import okhttp3.OkHttpClient
+
 /**
  * Immutable, instance-scoped client configuration.
  *
@@ -19,6 +21,17 @@ public data class Configuration(
     public val maxRetries: Int = 3,
     /** AuthKit / SSO client ID, used by the URL builders and PKCE flows. */
     public val clientId: String? = null,
+    /**
+     * An app-supplied OkHttp client to derive the SDK's HTTP client from.
+     *
+     * When supplied, the transport builds its client from this one via
+     * [OkHttpClient.newBuilder], so the app's interceptors, proxy, TLS and
+     * certificate settings, dispatcher, connection pool, and connect/read/write
+     * timeouts carry over. The SDK applies [timeoutSeconds] as the OkHttp call
+     * timeout on top, and [RequestOptions.timeoutSeconds] per request. When null,
+     * the SDK builds a client with OkHttp's defaults.
+     */
+    public val okHttpClient: OkHttpClient? = null,
 ) {
     public companion object {
         public const val DEFAULT_BASE_URL: String = "https://api.workos.com"

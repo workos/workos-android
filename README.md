@@ -58,6 +58,19 @@ Clear the pending verifier and state after the exchange, including on failure.
 Keep access tokens in memory and refresh tokens in Keystore-backed storage; never
 log either token.
 
+## Use your app's OkHttpClient
+
+Pass your app's `OkHttpClient` to the SDK. The SDK derives its own client from it
+with `newBuilder()`, so your interceptors, proxy, TLS settings, and timeouts apply
+to SDK requests.
+
+```kotlin
+val workos = PublicClient.create(
+    clientId = "client_...",
+    okHttpClient = yourClient,
+)
+```
+
 ## Next steps
 
 - [Android sign-in tutorial](https://workos.com/blog/sign-in-to-an-android-app-with-the-workos-android-sdk): callback handling, secure storage, token refresh, and sign-out.
