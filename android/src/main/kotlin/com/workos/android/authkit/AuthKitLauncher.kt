@@ -10,6 +10,11 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.SessionManager
 import com.workos.android.models.AuthenticateResponse
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
@@ -69,6 +74,16 @@ public class AuthKitLauncher internal constructor(
         sessions = sessions,
         now = now,
     )
+
+    /** Guards [inFlight]. */
+    private val inFlightMutex = Mutex()
+
+    /**
+     * The exchange that runs for each pending state, shared by every `complete`
+     * for the same redirect. The leader clears its slot before its result is
+     * released, so no caller finds a finished exchange here.
+     */
+    private val inFlight = HashMap<String, CompletableDeferred<AuthenticateResponse>>()
 
     /** Whether a sign-in has started and has not completed or been canceled. */
     public val isPending: Boolean
@@ -155,6 +170,11 @@ public class AuthKitLauncher internal constructor(
      * with a missing or foreign `state` never clears the pending sign-in, so a
      * stray redirect from another app cannot cancel it.
      *
+     * A second `complete` for the same redirect, while the first still runs,
+     * awaits that exchange and returns its response: the single-use code is
+     * sent once. The exchange runs to its end when the caller is cancelled, so
+     * an Activity that is recreated during it does not lose the sign-in.
+     *
      * @throws AuthKitSignInException.NoPendingSignIn when no sign-in is pending.
      * @throws AuthKitSignInException.InvalidRedirect when the intent carries no redirect, one with neither a code nor an error, or an error for another state; the pending sign-in is kept.
      * @throws AuthKitSignInException.StateMismatch when the redirect carries a code with a missing or foreign state; the pending sign-in is kept.
@@ -179,23 +199,63 @@ public class AuthKitLauncher internal constructor(
             }
             is RedirectResult.Code -> {
                 if (result.state != pending.state) throw AuthKitSignInException.StateMismatch
-                val response =
-                    try {
-                        client.authenticateWithCode(code = result.code, codeVerifier = pending.codeVerifier)
-                    } catch (e: Exception) {
-                        // Only this sign-in's record is cleared; a newer one is kept.
-                        if (!store.clearIfOwned(pending)) throw AuthKitSignInException.Superseded
-                        throw e
-                    }
-                if (!store.isOwned(pending)) throw AuthKitSignInException.Superseded
-                try {
-                    sessions?.signIn(response)
-                } finally {
-                    store.clearIfOwned(pending)
-                }
-                return response
+                return exchangeShared(pending) { exchange(pending, result.code) }
             }
         }
+    }
+
+    /**
+     * Run [exchange] once per pending state. A duplicate `complete` for the same
+     * redirect awaits the exchange that already runs and gets its result, so the
+     * code is sent once and the loser of a duplicate never clears the winner's
+     * record. The leader runs under [NonCancellable]: the request spends the
+     * code, so a cancelled caller must not abandon a sign-in that is on the wire.
+     */
+    private suspend fun exchangeShared(
+        pending: PendingSignIn,
+        exchange: suspend () -> AuthenticateResponse,
+    ): AuthenticateResponse {
+        val mine = CompletableDeferred<AuthenticateResponse>()
+        val shared = inFlightMutex.withLock { inFlight.getOrPut(pending.state) { mine } }
+        if (shared !== mine) return shared.await()
+        return withContext(NonCancellable) {
+            val result = runCatching { exchange() }
+            // Clear the slot before the result is released, so a later complete
+            // for this state starts over instead of re-reading this one.
+            inFlightMutex.withLock { if (inFlight[pending.state] === mine) inFlight.remove(pending.state) }
+            result.fold(
+                onSuccess = { response ->
+                    mine.complete(response)
+                    response
+                },
+                onFailure = { failure ->
+                    mine.completeExceptionally(failure)
+                    throw failure
+                },
+            )
+        }
+    }
+
+    /** Exchange the code, then sign in and clear, while [pending] is still the pending sign-in. */
+    private suspend fun exchange(
+        pending: PendingSignIn,
+        code: String,
+    ): AuthenticateResponse {
+        val response =
+            try {
+                client.authenticateWithCode(code = code, codeVerifier = pending.codeVerifier)
+            } catch (e: Exception) {
+                // Only this sign-in's record is cleared; a newer one is kept.
+                if (!store.clearIfOwned(pending)) throw AuthKitSignInException.Superseded
+                throw e
+            }
+        if (!store.isOwned(pending)) throw AuthKitSignInException.Superseded
+        try {
+            sessions?.signIn(response)
+        } finally {
+            store.clearIfOwned(pending)
+        }
+        return response
     }
 
     public companion object {

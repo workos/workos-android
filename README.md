@@ -152,7 +152,11 @@ passes its own redirect intent to `complete`.
 A redirect is accepted only when its `state` matches the pending sign-in. A
 stray redirect from another app never clears it. When a newer sign-in starts
 while an older one exchanges its code, the newer one wins and the older
-`complete` throws `AuthKitSignInException.Superseded`.
+`complete` throws `AuthKitSignInException.Superseded`. A second `complete` for
+the same redirect, while the first still runs, waits for that exchange and
+returns the same response, so the single-use code is sent once. The exchange
+runs to its end when the caller is cancelled, for example when the Activity is
+recreated, so the sign-in is not lost.
 
 ## Use your app's OkHttpClient
 

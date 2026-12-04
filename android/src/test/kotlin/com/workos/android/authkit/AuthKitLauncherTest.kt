@@ -14,6 +14,8 @@ import com.workos.android.helpers.SessionManager
 import com.workos.android.helpers.SessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
@@ -261,6 +263,50 @@ class AuthKitLauncherTest {
 
             assertIs<AuthKitSignInException.Superseded>(error)
             assertEquals(second, pending())
+        }
+    }
+
+    @Test
+    fun `a duplicate complete for the same redirect shares the exchange`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS).setBody(AUTHENTICATE_RESPONSE))
+            val sessions = SessionManager(client(), InMemorySessionStore())
+            val launcher = launcher(sessions)
+            launcher.prepare()
+            val intent = redirectIntent("myapp://callback?code=c&state=${pending().state}")
+
+            val (first, second) =
+                supervisorScope {
+                    val leader = async(Dispatchers.IO) { launcher.complete(intent) }
+                    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    val duplicate = async(Dispatchers.IO) { launcher.complete(intent) }
+                    leader.await() to duplicate.await()
+                }
+
+            assertEquals("access_123", first.accessToken)
+            assertEquals(first.accessToken, second.accessToken)
+            assertEquals(1, server.requestCount)
+            assertTrue(sessions.state.value is SessionState.SignedIn)
+            assertFalse(launcher.isPending)
+        }
+    }
+
+    @Test
+    fun `a cancelled caller does not abort the exchange`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS).setBody(AUTHENTICATE_RESPONSE))
+            val sessions = SessionManager(client(), InMemorySessionStore())
+            val launcher = launcher(sessions)
+            launcher.prepare()
+            val intent = redirectIntent("myapp://callback?code=c&state=${pending().state}")
+
+            val caller = launch(Dispatchers.IO) { launcher.complete(intent) }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            // join waits for the exchange, which runs to its end under NonCancellable.
+            caller.cancelAndJoin()
+
+            assertTrue(sessions.state.value is SessionState.SignedIn)
+            assertFalse(launcher.isPending)
         }
     }
 
