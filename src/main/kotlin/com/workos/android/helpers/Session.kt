@@ -1,14 +1,14 @@
 // @oagen-ignore-file
 package com.workos.android.helpers
 
-import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.jwk.Curve
-import com.nimbusds.jose.jwk.ECKey
+import com.nimbusds.jose.jwk.CurveBasedJWK
 import com.nimbusds.jose.jwk.JWK
+import com.nimbusds.jose.jwk.JWKMatcher
+import com.nimbusds.jose.jwk.JWKSelector
 import com.nimbusds.jose.jwk.JWKSet
-import com.nimbusds.jose.jwk.KeyUse
-import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.KeyConverter
 import com.nimbusds.jose.jwk.source.JWKSetCacheRefreshEvaluator
 import com.nimbusds.jose.jwk.source.JWKSetParseException
 import com.nimbusds.jose.jwk.source.JWKSetRetrievalException
@@ -16,7 +16,6 @@ import com.nimbusds.jose.jwk.source.JWKSetSource
 import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder
 import com.nimbusds.jose.proc.JWSKeySelector
-import com.nimbusds.jose.proc.JWSVerificationKeySelector
 import com.nimbusds.jose.proc.SecurityContext
 import com.nimbusds.jose.util.DefaultResourceRetriever
 import com.nimbusds.jose.util.JSONObjectUtils
@@ -45,6 +44,7 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.URL
 import java.security.Key
+import java.security.PublicKey
 import java.text.ParseException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -193,7 +193,7 @@ public sealed class RefreshSessionResult {
 }
 
 /**
- * Verifies an access token's RS256 or ES256 signature and expiry.
+ * Verifies an access token's signature and expiry.
  *
  * Injectable so tests can verify against a locally generated key pair instead of
  * reaching the network. Production callers get [JwksVerifier], which fetches and
@@ -289,69 +289,51 @@ private class UsableKeysSource(
 /**
  * Selects the JWKS keys that can verify an access token.
  *
- * The algorithm of the token must be in [ALLOWED_JWS_ALGORITHMS]. Nimbus finds
- * the candidate keys by the `kid` of the token. This selector then keeps only the
- * keys that agree with the algorithm:
+ * This SDK has no list of permitted algorithms. WorkOS selects the algorithms
+ * when it publishes keys in the JWKS. Nimbus gets these rules for a key from the
+ * token header:
  *
- * - For RS256, the key must be an RSA key.
- * - For ES256, the key must be an EC key on the P-256 curve.
+ * - The key type must be the type that the algorithm of the token uses.
+ * - An EC key must be on the curve that the algorithm of the token uses.
+ * - If the token has a `kid`, the key must have the same `kid`.
  * - If the key has an `alg` member, it must be equal to the algorithm of the token.
  * - If the key has a `use` member, it must be `sig`.
  *
- * This selector does these checks before the signature check. Thus the checks do
- * not depend on the rules of the Nimbus version in use.
+ * A verification key is always a public key. Thus a token with a MAC algorithm
+ * has no key, also when the JWKS has a symmetric key.
  */
 internal class AccessTokenKeySelector(
-    source: JWKSource<SecurityContext>,
+    private val source: JWKSource<SecurityContext>,
 ) : JWSKeySelector<SecurityContext> {
-    /** One Nimbus selector for each allowed algorithm. A selector gets only the keys that agree with its algorithm. */
-    private val selectors: Map<JWSAlgorithm, JWSKeySelector<SecurityContext>> =
-        ALLOWED_JWS_ALGORITHMS.associateWith { algorithm ->
-            val fittingKeys =
-                JWKSource<SecurityContext> { selector, context ->
-                    source.get(selector, context).filter { fitsAlgorithm(it, algorithm) }
-                }
-            JWSVerificationKeySelector(algorithm, fittingKeys)
-        }
-
     override fun selectJWSKeys(
         header: JWSHeader,
         context: SecurityContext?,
-    ): List<Key> = selectors[header.algorithm]?.selectJWSKeys(header, context) ?: emptyList()
-
-    private fun fitsAlgorithm(
-        key: JWK,
-        algorithm: JWSAlgorithm,
-    ): Boolean {
-        val keyTypeFits =
-            when (algorithm) {
-                JWSAlgorithm.RS256 -> key is RSAKey
-                JWSAlgorithm.ES256 -> key is ECKey && key.curve == Curve.P_256
-                else -> false
+    ): List<Key> {
+        // Nimbus has no matcher for an algorithm that it does not know.
+        val matcher = JWKMatcher.forJWSHeader(header) ?: return emptyList()
+        // For a MAC algorithm the matcher wants a secret key, and no JWKS key is
+        // a secret key. Stop before the JWKS request.
+        if (matcher.isPrivateOnly) return emptyList()
+        // The matcher does not compare the curve of a key with the algorithm.
+        // Nimbus fails the token at the first key on a different curve. A token
+        // with no `kid` must not fail when such a key comes first.
+        val curves = Curve.forJWSAlgorithm(header.algorithm)
+        val keys =
+            source.get(JWKSelector(matcher), context).filter { key ->
+                curves == null || key !is CurveBasedJWK || key.curve in curves
             }
-        val keyAlgorithm = key.algorithm
-        val keyUse = key.keyUse
-        return keyTypeFits &&
-            (keyAlgorithm == null || keyAlgorithm.name == algorithm.name) &&
-            (keyUse == null || keyUse == KeyUse.SIGNATURE)
-    }
-
-    private companion object {
-        /**
-         * The signature algorithms that an access token can use.
-         *
-         * This list is fixed. It does not come from the token header, from the
-         * JWKS, or from the caller.
-         */
-        private val ALLOWED_JWS_ALGORITHMS: Set<JWSAlgorithm> = setOf(JWSAlgorithm.RS256, JWSAlgorithm.ES256)
+        // Keep public keys only. Nimbus also gives the private key of an entry
+        // that has private members, and the secret of a symmetric entry.
+        return KeyConverter.toJavaKeys(keys).filterIsInstance<PublicKey>()
     }
 }
 
 /**
  * [JwtVerifier] backed by the live JWKS at `{baseUrl}/sso/jwks/{clientId}`.
  *
- * The token must have an RS256 or ES256 signature, and its `kid` must name a JWKS
- * key that agrees with the algorithm. See [AccessTokenKeySelector].
+ * The key that the `kid` of the token names decides the algorithm. See
+ * [AccessTokenKeySelector]. A token that Nimbus or the runtime cannot verify is
+ * invalid.
  *
  * When [issuers] is non-null the token's `iss` claim must exactly match one of
  * its entries; when null the issuer is not checked.
@@ -372,10 +354,10 @@ internal class JwksVerifier(
             try {
                 val jwt = SignedJWT.parse(accessToken)
                 if (hasCritHeader(jwt)) return@withContext false
-                // Rejects an algorithm that is not in the allow-list, a key that
-                // does not agree with the algorithm, a bad signature, an unknown
-                // `kid`, and an expired or not-yet-valid token: DefaultJWTProcessor
-                // installs a claims verifier that checks `exp`/`nbf`.
+                // The processor rejects an algorithm that no JWKS key can verify,
+                // and a key that does not agree with the algorithm. It also rejects
+                // a bad signature and an unknown `kid`. Its default claims verifier
+                // rejects a token that is expired or not yet valid (`exp`, `nbf`).
                 val claims = Jwks.processor(baseUrl, clientId).process(jwt, null)
                 if (!isUserAccessToken(claims)) return@withContext false
                 val accepted = issuers ?: return@withContext true
@@ -436,8 +418,10 @@ public class SessionCookie internal constructor(
     /**
      * Validate the sealed cookie, verify its access token, and decode the JWT claims.
      *
-     * The access token must have an RS256 or ES256 signature. A different
-     * algorithm gives [AuthenticateSessionFailureReason.INVALID_JWT].
+     * This SDK has no list of permitted signature algorithms. The key that WorkOS
+     * publishes in the JWKS decides the algorithm of the access token. A token that
+     * no JWKS key can verify gives [AuthenticateSessionFailureReason.INVALID_JWT].
+     * This includes a token with an algorithm that the runtime cannot verify.
      */
     public suspend fun authenticate(): AuthenticateSessionResult {
         val data = sessionData
