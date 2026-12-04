@@ -541,6 +541,52 @@ class AuthKitLauncherTest {
     }
 
     @Test
+    fun `a cancel after the leader is done supersedes a waiting caller`() {
+        waitingCallerSupersededBy { it.cancel() }
+    }
+
+    @Test
+    fun `a prepare after the leader is done supersedes a waiting caller`() {
+        waitingCallerSupersededBy { it.prepare() }
+    }
+
+    /** The leader signs in and clears; [change] lands before the waiting caller's own session write. */
+    private fun waitingCallerSupersededBy(change: suspend (AuthKitLauncher) -> Unit) {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))
+            val leaderStore = GatedSessionStore()
+            val leaderSessions = SessionManager(client(), leaderStore)
+            val launcher = launcher(leaderSessions)
+            launcher.prepare()
+            val intent = redirectIntent("myapp://callback?code=c&state=${pending().state}")
+            val followerSessions = SessionManager(client(), InMemorySessionStore())
+            val recreated = launcher(followerSessions)
+
+            // The follower fails on its own; supervisorScope keeps that from failing the test scope.
+            val error =
+                supervisorScope {
+                    val leader = async(Dispatchers.IO) { launcher.complete(intent) }
+                    leaderStore.entered.await()
+                    // The leader holds the lock for its session write; the follower joins,
+                    // then the change queues on the lock ahead of the follower's own write.
+                    val follower = async(Dispatchers.IO) { recreated.complete(intent) }
+                    val changed = async(Dispatchers.IO) { change(recreated) }
+                    delay(200)
+                    assertFalse(changed.isCompleted)
+
+                    leaderStore.release.complete(Unit)
+                    assertEquals("access_123", leader.await().accessToken)
+                    changed.await()
+                    runCatching { follower.await() }.exceptionOrNull()
+                }
+
+            assertIs<AuthKitSignInException.Superseded>(error)
+            assertTrue(leaderSessions.state.value is SessionState.SignedIn)
+            assertFalse(followerSessions.state.value is SessionState.SignedIn)
+        }
+    }
+
+    @Test
     fun `a cancel during the session write waits for it`() {
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))

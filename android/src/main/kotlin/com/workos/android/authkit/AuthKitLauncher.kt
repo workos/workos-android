@@ -148,7 +148,10 @@ public class AuthKitLauncher internal constructor(
                 startedAt = now(),
                 completion = completion?.flattenToString(),
             )
-        flowMutex.withLock { store.save(pending) }
+        flowMutex.withLock {
+            flowGeneration++
+            store.save(pending)
+        }
         return Uri.parse(authorization.url)
     }
 
@@ -163,7 +166,10 @@ public class AuthKitLauncher internal constructor(
      * @throws IOException when the pending state could not be cleared.
      */
     public suspend fun cancel() {
-        flowMutex.withLock { store.clear() }
+        flowMutex.withLock {
+            flowGeneration++
+            store.clear()
+        }
     }
 
     /**
@@ -187,8 +193,9 @@ public class AuthKitLauncher internal constructor(
      * awaits that exchange and returns its response, from this or from another
      * launcher instance in the process: the single-use code is sent once. A
      * launcher with another [SessionManager] signs that manager in as well,
-     * unless a newer sign-in started first; then that `complete` throws
-     * [AuthKitSignInException.Superseded]. The exchange runs to its end when
+     * unless a newer sign-in started, or [cancel] returned, since that
+     * `complete` began; then it throws [AuthKitSignInException.Superseded].
+     * The exchange runs to its end when
      * the caller is cancelled, so an Activity that is recreated during it does
      * not lose the sign-in.
      *
@@ -201,6 +208,10 @@ public class AuthKitLauncher internal constructor(
      * @throws IOException when the pending state could not be cleared, or the session could not be stored.
      */
     public suspend fun complete(intent: Intent): AuthenticateResponse {
+        // Read before the record: a prepare or cancel from here on is seen by a
+        // caller that waits for a shared exchange, and one before it is seen
+        // in the record.
+        val beganAt = flowGeneration
         val pending = store.load() ?: throw AuthKitSignInException.NoPendingSignIn
         val redirect =
             intent.getStringExtra(EXTRA_REDIRECT)
@@ -216,7 +227,7 @@ public class AuthKitLauncher internal constructor(
             }
             is RedirectResult.Code -> {
                 if (result.state != pending.state) throw AuthKitSignInException.StateMismatch
-                return exchangeShared(pending) { exchange(pending, result.code) }
+                return exchangeShared(pending, beganAt) { exchange(pending, result.code) }
             }
         }
     }
@@ -230,6 +241,7 @@ public class AuthKitLauncher internal constructor(
      */
     private suspend fun exchangeShared(
         pending: PendingSignIn,
+        beganAt: Long,
         exchange: suspend () -> AuthenticateResponse,
     ): AuthenticateResponse {
         val mine = InFlight(CompletableDeferred(), sessions)
@@ -238,12 +250,13 @@ public class AuthKitLauncher internal constructor(
             val response = shared.result.await()
             // The leader signed its own manager in. A recreated Activity that built
             // a new manager over the same store must not stay signed out. The write
-            // is ordered like the leader's: the leader cleared the record, so a
-            // record here is a newer sign-in, and it wins.
+            // is ordered like the leader's: the leader's own clear is not a change
+            // of flow, but a prepare or a cancel since this complete began is, and
+            // it wins.
             if (sessions != null && sessions !== shared.sessions) {
                 withContext(NonCancellable) {
                     flowMutex.withLock {
-                        if (store.load() != null) throw AuthKitSignInException.Superseded
+                        if (flowGeneration != beganAt) throw AuthKitSignInException.Superseded
                         sessions.signIn(response)
                     }
                 }
@@ -316,6 +329,15 @@ public class AuthKitLauncher internal constructor(
          * session write. One for the process, like the store it orders.
          */
         private val flowMutex = Mutex()
+
+        /**
+         * Counts every [prepare] and [cancel] in the process, under [flowMutex].
+         * A `complete` reads it before its record, and one that waits for a
+         * shared exchange signs its manager in only while it is unchanged: no
+         * such write lands after a cancel returned or a newer sign-in started.
+         */
+        @Volatile
+        private var flowGeneration = 0L
 
         /**
          * The exchange that runs for each pending state, shared by every `complete`
