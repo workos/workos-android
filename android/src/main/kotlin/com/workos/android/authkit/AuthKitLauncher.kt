@@ -162,7 +162,8 @@ public class AuthKitLauncher internal constructor(
      *
      * A second `complete` for the same redirect, while the first still runs,
      * awaits that exchange and returns its response, from this or from another
-     * launcher instance in the process: the single-use code is sent once. The
+     * launcher instance in the process: the single-use code is sent once. A
+     * launcher with another [SessionManager] signs that manager in as well. The
      * exchange runs to its end when the caller is cancelled, so an Activity
      * that is recreated during it does not lose the sign-in.
      *
@@ -206,9 +207,15 @@ public class AuthKitLauncher internal constructor(
         pending: PendingSignIn,
         exchange: suspend () -> AuthenticateResponse,
     ): AuthenticateResponse {
-        val mine = CompletableDeferred<AuthenticateResponse>()
+        val mine = InFlight(CompletableDeferred(), sessions)
         val shared = inFlightMutex.withLock { inFlight.getOrPut(pending.state) { mine } }
-        if (shared !== mine) return shared.await()
+        if (shared !== mine) {
+            val response = shared.result.await()
+            // The leader signed its own manager in. A recreated Activity that built
+            // a new manager over the same store must not stay signed out.
+            if (sessions != null && sessions !== shared.sessions) sessions.signIn(response)
+            return response
+        }
         return withContext(NonCancellable) {
             val result = runCatching { exchange() }
             // Clear the slot before the result is released, so a later complete
@@ -216,16 +223,22 @@ public class AuthKitLauncher internal constructor(
             inFlightMutex.withLock { if (inFlight[pending.state] === mine) inFlight.remove(pending.state) }
             result.fold(
                 onSuccess = { response ->
-                    mine.complete(response)
+                    mine.result.complete(response)
                     response
                 },
                 onFailure = { failure ->
-                    mine.completeExceptionally(failure)
+                    mine.result.completeExceptionally(failure)
                     throw failure
                 },
             )
         }
     }
+
+    /** One exchange, and the manager its leader signs in. */
+    private class InFlight(
+        val result: CompletableDeferred<AuthenticateResponse>,
+        val sessions: SessionManager?,
+    )
 
     /** Exchange the code, then sign in and clear, while [pending] is still the pending sign-in. */
     private suspend fun exchange(
@@ -265,6 +278,6 @@ public class AuthKitLauncher internal constructor(
          * can complete the same intent again. The leader clears its slot before its
          * result is released, so no caller finds a finished exchange here.
          */
-        private val inFlight = HashMap<String, CompletableDeferred<AuthenticateResponse>>()
+        private val inFlight = HashMap<String, InFlight>()
     }
 }

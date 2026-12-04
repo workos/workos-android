@@ -292,26 +292,29 @@ class AuthKitLauncherTest {
     }
 
     @Test
-    fun `a duplicate complete from another launcher instance shares the exchange`() {
+    fun `a duplicate complete from another launcher instance shares the exchange and signs its manager in`() {
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS).setBody(AUTHENTICATE_RESPONSE))
-            val sessions = SessionManager(client(), InMemorySessionStore())
+            val sessionStore = InMemorySessionStore()
+            val sessions = SessionManager(client(), sessionStore)
             val launcher = launcher(sessions)
             launcher.prepare()
             val intent = redirectIntent("myapp://callback?code=c&state=${pending().state}")
 
-            // A recreated Activity builds its own launcher over the same preferences.
+            // A recreated Activity builds its own launcher and manager over the same stores.
+            val recreated = SessionManager(client(), sessionStore)
             val (first, second) =
                 supervisorScope {
                     val leader = async(Dispatchers.IO) { launcher.complete(intent) }
                     assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
-                    val duplicate = async(Dispatchers.IO) { launcher(sessions).complete(intent) }
+                    val duplicate = async(Dispatchers.IO) { launcher(recreated).complete(intent) }
                     leader.await() to duplicate.await()
                 }
 
             assertEquals(first.accessToken, second.accessToken)
             assertEquals(1, server.requestCount)
             assertTrue(sessions.state.value is SessionState.SignedIn)
+            assertTrue(recreated.state.value is SessionState.SignedIn)
             assertFalse(launcher.isPending)
         }
     }
