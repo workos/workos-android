@@ -12,9 +12,12 @@ import com.workos.android.helpers.InMemorySessionStore
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.SessionManager
 import com.workos.android.helpers.SessionState
+import com.workos.android.helpers.SessionStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
@@ -34,9 +37,9 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -93,34 +96,38 @@ class AuthKitLauncherTest {
 
     @Test
     fun `start writes the pending state before it opens the Custom Tab`() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val launcher = launcher()
+        runBlocking {
+            val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+            val launcher = launcher()
 
-        launcher.start(activity, completion)
+            launcher.start(activity, completion)
 
-        val pending = pending()
-        val started = assertNotNull(shadowOf(activity).nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW, started.action)
-        val url = assertNotNull(started.dataString)
-        assertTrue(url.contains("code_challenge="), url)
-        assertTrue(url.contains("state=${pending.state}"), url)
-        assertTrue(url.contains("redirect_uri=myapp%3A%2F%2Fcallback"), url)
-        assertEquals(completion.flattenToString(), pending.completion)
-        assertEquals(1_700_000_000_000L, pending.startedAt)
-        assertTrue(launcher.isPending)
+            val pending = pending()
+            val started = assertNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, started.action)
+            val url = assertNotNull(started.dataString)
+            assertTrue(url.contains("code_challenge="), url)
+            assertTrue(url.contains("state=${pending.state}"), url)
+            assertTrue(url.contains("redirect_uri=myapp%3A%2F%2Fcallback"), url)
+            assertEquals(completion.flattenToString(), pending.completion)
+            assertEquals(1_700_000_000_000L, pending.startedAt)
+            assertTrue(launcher.isPending)
+        }
     }
 
     @Test
     fun `prepare returns the URL and persists the state without a completion`() {
-        val launcher = launcher()
+        runBlocking {
+            val launcher = launcher()
 
-        val url = launcher.prepare(AuthorizationOptions(loginHint = "a@b.com"))
+            val url = launcher.prepare(AuthorizationOptions(loginHint = "a@b.com"))
 
-        val pending = pending()
-        assertEquals("myapp://callback", pending.redirectUri)
-        assertNull(pending.completion)
-        assertTrue(url.toString().contains("state=${pending.state}"))
-        assertTrue(url.toString().contains("login_hint=a%40b.com"), url.toString())
+            val pending = pending()
+            assertEquals("myapp://callback", pending.redirectUri)
+            assertNull(pending.completion)
+            assertTrue(url.toString().contains("state=${pending.state}"))
+            assertTrue(url.toString().contains("login_hint=a%40b.com"), url.toString())
+        }
     }
 
     @Test
@@ -370,14 +377,16 @@ class AuthKitLauncherTest {
 
     @Test
     fun `a failed write of the pending state propagates and the browser does not open`() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val launcher = launcherWithFailingStore()
+        runBlocking {
+            val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+            val launcher = launcherWithFailingStore()
 
-        val error = assertFailsWith<IOException> { launcher.start(activity, completion) }
+            val error = assertIs<IOException>(runCatching { launcher.start(activity, completion) }.exceptionOrNull())
 
-        assertEquals("could not write failing", error.message)
-        assertNull(shadowOf(activity).nextStartedActivity)
-        assertFalse(launcher.isPending)
+            assertEquals("could not write failing", error.message)
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertFalse(launcher.isPending)
+        }
     }
 
     @Test
@@ -436,11 +445,102 @@ class AuthKitLauncherTest {
 
     @Test
     fun `cancel clears the pending sign-in`() {
-        val launcher = launcher()
-        launcher.prepare()
+        runBlocking {
+            val launcher = launcher()
+            launcher.prepare()
 
-        launcher.cancel()
+            launcher.cancel()
 
-        assertFalse(launcher.isPending)
+            assertFalse(launcher.isPending)
+        }
     }
+
+    @Test
+    fun `isPending is false while the exchange runs`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS).setBody(AUTHENTICATE_RESPONSE))
+            val launcher = launcher()
+            launcher.prepare()
+            assertTrue(launcher.isPending)
+            val intent = redirectIntent("myapp://callback?code=c&state=${pending().state}")
+
+            val completion = async(Dispatchers.IO) { launcher.complete(intent) }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            // An onResume that cancels when isPending is true must not end this exchange.
+            assertFalse(launcher.isPending)
+
+            completion.await()
+            assertFalse(launcher.isPending)
+        }
+    }
+
+    @Test
+    fun `a prepare during the session write waits for it`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))
+            val sessionStore = GatedSessionStore()
+            val sessions = SessionManager(client(), sessionStore)
+            val launcher = launcher(sessions)
+            launcher.prepare()
+            val first = pending()
+            val intent = redirectIntent("myapp://callback?code=c&state=${first.state}")
+
+            val completion = async(Dispatchers.IO) { launcher.complete(intent) }
+            sessionStore.entered.await()
+            // The exchange passed its owner check and writes the session: the newer
+            // sign-in waits, so the older exchange never runs after it.
+            val newer = async(Dispatchers.IO) { launcher.prepare() }
+            delay(200)
+            assertFalse(newer.isCompleted)
+            assertEquals(first, pending())
+
+            sessionStore.release.complete(Unit)
+            assertEquals("access_123", completion.await().accessToken)
+            newer.await()
+            assertTrue(sessions.state.value is SessionState.SignedIn)
+            assertNotEquals(first.state, pending().state)
+            assertTrue(launcher.isPending)
+        }
+    }
+
+    @Test
+    fun `a cancel during the session write waits for it`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(AUTHENTICATE_RESPONSE))
+            val sessionStore = GatedSessionStore()
+            val sessions = SessionManager(client(), sessionStore)
+            val launcher = launcher(sessions)
+            launcher.prepare()
+            val intent = redirectIntent("myapp://callback?code=c&state=${pending().state}")
+
+            val completion = async(Dispatchers.IO) { launcher.complete(intent) }
+            sessionStore.entered.await()
+            val cancel = async(Dispatchers.IO) { launcher.cancel() }
+            delay(200)
+            assertFalse(cancel.isCompleted)
+
+            sessionStore.release.complete(Unit)
+            assertEquals("access_123", completion.await().accessToken)
+            cancel.await()
+            assertTrue(sessions.state.value is SessionState.SignedIn)
+            assertFalse(launcher.isPending)
+        }
+    }
+}
+
+/** A session store whose save signals [entered], then waits for [release]. */
+private class GatedSessionStore : SessionStore {
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    private val delegate = InMemorySessionStore()
+
+    override suspend fun load(): String? = delegate.load()
+
+    override suspend fun save(serialized: String) {
+        entered.complete(Unit)
+        release.await()
+        delegate.save(serialized)
+    }
+
+    override suspend fun clear() = delegate.clear()
 }

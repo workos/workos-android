@@ -124,7 +124,10 @@ val launcher = AuthKitLauncher(context, client, redirectUri = "myapp://callback"
 Start the sign-in from an Activity. Name the Activity that receives the result:
 
 ```kotlin
-launcher.start(this, ComponentName(this, MainActivity::class.java))
+val activity = this
+lifecycleScope.launch {
+    launcher.start(activity, ComponentName(activity, MainActivity::class.java))
+}
 ```
 
 Complete it in that Activity. The redirect arrives in `onNewIntent`, or in
@@ -145,19 +148,32 @@ override fun onNewIntent(intent: Intent) {
 ```
 
 A user who closes the browser sends no redirect. In `onResume`, `launcher.isPending`
-tells that case from a cold start; call `launcher.cancel()` to clear it. An app
-that opens the URL itself calls `launcher.prepare()` instead of `start` and
-passes its own redirect intent to `complete`.
+tells that case from a cold start; call `launcher.cancel()` to clear it. It is
+false while an exchange runs, so this does not cancel the exchange that
+`onNewIntent` just started:
+
+```kotlin
+override fun onResume() {
+    super.onResume()
+    lifecycleScope.launch { if (launcher.isPending) launcher.cancel() }
+}
+```
+
+`start`, `prepare`, and `cancel` are suspend functions. An app that opens the
+URL itself calls `launcher.prepare()` instead of `start` and passes its own
+redirect intent to `complete`.
 
 A redirect is accepted only when its `state` matches the pending sign-in. A
 stray redirect from another app never clears it. When a newer sign-in starts
 while an older one exchanges its code, the newer one wins and the older
-`complete` throws `AuthKitSignInException.Superseded`. A second `complete` for
-the same redirect, while the first still runs, waits for that exchange and
-returns the same response, from this or from another launcher instance in the
-process, so the single-use code is sent once. A launcher with another session
-manager signs that manager in as well. The exchange
-runs to its end when the caller is cancelled, for example when the Activity is
+`complete` throws `AuthKitSignInException.Superseded`. `prepare` and `cancel`
+wait for the last step of a running exchange, so an older exchange never signs
+the session in after a newer sign-in started or a cancel returned. A second
+`complete` for the same redirect, while the first still runs, waits for that
+exchange and returns the same response, from this or from another launcher
+instance in the process, so the single-use code is sent once. A launcher with
+another session manager signs that manager in as well. The exchange runs to
+its end when the caller is cancelled, for example when the Activity is
 recreated, so the sign-in is not lost.
 
 ## Use your app's OkHttpClient

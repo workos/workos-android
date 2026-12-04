@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Runs the AuthKit sign-in in a Custom Tab and completes it from the redirect.
@@ -24,7 +25,8 @@ import java.io.IOException
  * val launcher = AuthKitLauncher(context, PublicClient.create("client_123"), "myapp://callback", sessions)
  *
  * // In the Activity that starts the sign-in:
- * launcher.start(this, ComponentName(this, MainActivity::class.java))
+ * val activity = this
+ * lifecycleScope.launch { launcher.start(activity, ComponentName(activity, MainActivity::class.java)) }
  *
  * // In MainActivity.onNewIntent (and onCreate for a cold start):
  * lifecycleScope.launch { launcher.complete(intent) }
@@ -40,7 +42,10 @@ import java.io.IOException
  * redirect is accepted only when its `state` matches the pending sign-in; a
  * stray redirect never clears the pending sign-in. When a newer sign-in starts
  * while an older one exchanges its code, the newer one wins and the older
- * `complete` throws [AuthKitSignInException.Superseded].
+ * `complete` throws [AuthKitSignInException.Superseded]. [start], [prepare]
+ * and [cancel] are suspend functions: each holds one lock with the last step
+ * of an exchange, so an older exchange never signs the session in after a
+ * newer sign-in started or a cancel returned.
  *
  * An app that opens the URL itself and receives the redirect with its own
  * intent-filter uses [prepare] instead of [start], and passes the received
@@ -48,7 +53,8 @@ import java.io.IOException
  *
  * A user who closes the browser sends no redirect. When the starting Activity
  * resumes, [isPending] tells that case from a cold start, and [cancel] clears
- * the state.
+ * the state. [isPending] is false while an exchange runs, so that check does
+ * not cancel the exchange that `onNewIntent` just started.
  */
 public class AuthKitLauncher internal constructor(
     private val store: PendingSignInStore,
@@ -75,9 +81,17 @@ public class AuthKitLauncher internal constructor(
         now = now,
     )
 
-    /** Whether a sign-in has started and has not completed or been canceled. */
+    /**
+     * Whether a sign-in waits for the browser's answer: one has started and
+     * has not completed, been canceled, or begun its code exchange. False
+     * while an exchange runs, so an `onResume` that calls [cancel] when this
+     * is true does not end the exchange that `onNewIntent` just started.
+     */
     public val isPending: Boolean
-        get() = store.load() != null
+        get() {
+            val pending = store.load() ?: return false
+            return !inFlight.containsKey(pending.state)
+        }
 
     /**
      * Open the AuthKit authorization URL in a Custom Tab.
@@ -89,7 +103,7 @@ public class AuthKitLauncher internal constructor(
      *
      * @throws IOException when the pending state could not be written.
      */
-    public fun start(
+    public suspend fun start(
         activity: Activity,
         completion: ComponentName,
         options: AuthorizationOptions = AuthorizationOptions(),
@@ -106,9 +120,13 @@ public class AuthKitLauncher internal constructor(
      * that Activity. Without one, the app receives the redirect with its own
      * intent-filter and passes the intent to [complete].
      *
+     * An exchange in its last step finishes before this returns. One still on
+     * the wire ends with [AuthKitSignInException.Superseded], and never signs
+     * the session in after this returns.
+     *
      * @throws IOException when the pending state could not be written.
      */
-    public fun prepare(
+    public suspend fun prepare(
         options: AuthorizationOptions = AuthorizationOptions(),
         completion: ComponentName? = null,
     ): Uri {
@@ -122,25 +140,30 @@ public class AuthKitLauncher internal constructor(
                 domainHint = options.domainHint,
                 screenHint = options.screenHint,
             )
-        store.save(
+        val pending =
             PendingSignIn(
                 codeVerifier = authorization.codeVerifier,
                 state = authorization.state,
                 redirectUri = redirectUri,
                 startedAt = now(),
                 completion = completion?.flattenToString(),
-            ),
-        )
+            )
+        flowMutex.withLock { store.save(pending) }
         return Uri.parse(authorization.url)
     }
 
     /**
      * Forget the pending sign-in, for example after the user closed the browser.
      *
+     * An exchange in its last step finishes before this returns. One still on
+     * the wire ends with [AuthKitSignInException.Superseded], and never signs
+     * the session in after this returns. Check [isPending] first: it is false
+     * while an exchange runs.
+     *
      * @throws IOException when the pending state could not be cleared.
      */
-    public fun cancel() {
-        store.clear()
+    public suspend fun cancel() {
+        flowMutex.withLock { store.clear() }
     }
 
     /**
@@ -171,7 +194,7 @@ public class AuthKitLauncher internal constructor(
      * @throws AuthKitSignInException.InvalidRedirect when the intent carries no redirect, one with neither a code nor an error, or an error for another state; the pending sign-in is kept.
      * @throws AuthKitSignInException.StateMismatch when the redirect carries a code with a missing or foreign state; the pending sign-in is kept.
      * @throws AuthKitSignInException.Denied when AuthKit answered the pending sign-in with an OAuth error.
-     * @throws AuthKitSignInException.Superseded when a newer sign-in started during the exchange; the newer one is kept.
+     * @throws AuthKitSignInException.Superseded when a newer sign-in started, or [cancel] returned, during the exchange; a newer sign-in is kept.
      * @throws com.workos.android.WorkOSException when the code exchange fails.
      * @throws IOException when the pending state could not be cleared, or the session could not be stored.
      */
@@ -208,7 +231,7 @@ public class AuthKitLauncher internal constructor(
         exchange: suspend () -> AuthenticateResponse,
     ): AuthenticateResponse {
         val mine = InFlight(CompletableDeferred(), sessions)
-        val shared = inFlightMutex.withLock { inFlight.getOrPut(pending.state) { mine } }
+        val shared = inFlight.getOrPut(pending.state) { mine }
         if (shared !== mine) {
             val response = shared.result.await()
             // The leader signed its own manager in. A recreated Activity that built
@@ -220,7 +243,7 @@ public class AuthKitLauncher internal constructor(
             val result = runCatching { exchange() }
             // Clear the slot before the result is released, so a later complete
             // for this state starts over instead of re-reading this one.
-            inFlightMutex.withLock { if (inFlight[pending.state] === mine) inFlight.remove(pending.state) }
+            inFlight.remove(pending.state, mine)
             result.fold(
                 onSuccess = { response ->
                     mine.result.complete(response)
@@ -253,11 +276,17 @@ public class AuthKitLauncher internal constructor(
                 if (!store.clearIfOwned(pending)) throw AuthKitSignInException.Superseded
                 throw e
             }
-        if (!store.isOwned(pending)) throw AuthKitSignInException.Superseded
-        try {
-            sessions?.signIn(response)
-        } finally {
-            store.clearIfOwned(pending)
+        // From here to the clear, no prepare or cancel interleaves: the record
+        // that passes the check is the record that is cleared, and nothing is
+        // signed in after a cancel that already returned or a newer sign-in
+        // that already started.
+        flowMutex.withLock {
+            if (!store.isOwned(pending)) throw AuthKitSignInException.Superseded
+            try {
+                sessions?.signIn(response)
+            } finally {
+                store.clearIfOwned(pending)
+            }
         }
         return response
     }
@@ -268,8 +297,13 @@ public class AuthKitLauncher internal constructor(
 
         internal const val PREFS_NAME: String = "com.workos.android.authkit"
 
-        /** Guards [inFlight]. */
-        private val inFlightMutex = Mutex()
+        /**
+         * Orders every change of the pending sign-in against the last step of an
+         * exchange. [prepare] and [cancel] hold it for their write; [exchange]
+         * holds it from the owner check through the session write and the clear.
+         * One for the process, like the store it orders.
+         */
+        private val flowMutex = Mutex()
 
         /**
          * The exchange that runs for each pending state, shared by every `complete`
@@ -278,6 +312,6 @@ public class AuthKitLauncher internal constructor(
          * can complete the same intent again. The leader clears its slot before its
          * result is released, so no caller finds a finished exchange here.
          */
-        private val inFlight = HashMap<String, InFlight>()
+        private val inFlight = ConcurrentHashMap<String, InFlight>()
     }
 }
