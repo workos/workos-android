@@ -12,4 +12,15 @@ echo "==> Checking lint..."
 echo "==> Running tests..."
 ./gradlew test
 
+# The AuthKit module is an included build under android/. `-p android` makes it
+# the build root; it pulls the core in through includeBuild("..").
+echo "==> Formatting the AuthKit module..."
+./gradlew -p android ktlintFormat
+
+echo "==> Checking the AuthKit module..."
+./gradlew -p android ktlintCheck
+
+echo "==> Building and testing the AuthKit module..."
+./gradlew -p android build test
+
 echo "==> All checks passed."

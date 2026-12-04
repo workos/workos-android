@@ -3,6 +3,7 @@ package com.workos.android
 
 import com.workos.android.helpers.CreatePasswordlessSessionOptions
 import com.workos.android.helpers.Pkce
+import com.workos.android.helpers.PkceAuthorizationUrlResult
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.getAuthorizationUrlWithPkce
 import com.workos.android.helpers.passwordless
@@ -140,6 +141,17 @@ class HelpersTest {
 
         assertTrue(result.url.contains("code_challenge="))
         assertTrue(result.url.contains("client_id=client_123"), result.url)
+    }
+
+    @Test
+    fun `H19 the one-argument pkce url entry point stays for compiled callers`() {
+        val public = PublicClient.create(clientId = "client_123")
+        val method = PublicClient::class.java.getMethod("getAuthorizationUrlWithPkce", String::class.java)
+
+        val result = method.invoke(public, "app://cb") as PkceAuthorizationUrlResult
+
+        assertTrue(result.url.contains("code_challenge="), result.url)
+        assertTrue(result.url.contains("state=${result.state}"), result.url)
     }
 
     @Test

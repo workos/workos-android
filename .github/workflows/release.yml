@@ -24,8 +24,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The Android SDK for the android/ build. Same packages as ci.yml.
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+
       - name: Run tests
-        run: ./gradlew test --info
+        run: |
+          ./gradlew test --info
+          ./gradlew -p android test --info
 
       # The GPG signing key is stored base64-encoded in the MAVEN_SIGNING_KEY
       # secret. Decode it, mask every line, and expose it as the in-memory key
@@ -49,4 +58,6 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.NEXUS_SIGNING_PASSWORD }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_USER_NAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_PASSWORD }}
-        run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
+        run: |
+          ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
+          ./gradlew -p android publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
