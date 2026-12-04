@@ -62,7 +62,9 @@ dependencies {
   // `api` because Instant is the type of every model timestamp field.
   api("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
 
-  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+  // `api` because StateFlow is the type of SessionManager.state. Consumers must
+  // be able to compile against it without re-declaring the dependency.
+  api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
 
   // OkHttp 5 supports API 21 and later, so it sets no floor above the
   // documented minimum of API 26. Apps that already use OkHttp 5 resolve one
