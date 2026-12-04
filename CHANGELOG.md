@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/workos/workos-android/compare/v0.4.2...v0.5.0) (2026-12-04)
+
+
+### Features
+
+* **authkit:** Add the Android AuthKit module with a Custom Tab launcher ([#25](https://github.com/workos/workos-android/issues/25)) ([9ef620b](https://github.com/workos/workos-android/commit/9ef620b93c5225349f02cf876dccf90e6845a7ef))
+* **session:** Add a session manager for public clients ([#24](https://github.com/workos/workos-android/issues/24)) ([5512c88](https://github.com/workos/workos-android/commit/5512c88a703100a91f02de91ba6b40af2ca7b86f))
+* **transport:** Accept an app-supplied OkHttpClient and request options on PublicClient ([#21](https://github.com/workos/workos-android/issues/21)) ([8d6e44e](https://github.com/workos/workos-android/commit/8d6e44ee17266a67f6a8f09e24e53b6bb13f17f1))
+
+
+### Bug Fixes
+
+* **transport:** Type network failures as not-sent or outcome-unknown ([#22](https://github.com/workos/workos-android/issues/22)) ([b94421e](https://github.com/workos/workos-android/commit/b94421e9a5144ad5a44877271e492cea351415af))
+
 ## [0.4.2](https://github.com/workos/workos-android/compare/v0.4.1...v0.4.2) (2026-11-13)
 
 
