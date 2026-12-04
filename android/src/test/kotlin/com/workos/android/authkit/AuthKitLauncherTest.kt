@@ -14,10 +14,10 @@ import com.workos.android.helpers.SessionManager
 import com.workos.android.helpers.SessionState
 import com.workos.android.helpers.SessionStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
@@ -491,8 +491,8 @@ class AuthKitLauncherTest {
             sessionStore.entered.await()
             // The exchange passed its owner check and writes the session: the newer
             // sign-in waits, so the older exchange never runs after it.
-            val newer = async(Dispatchers.IO) { launcher.prepare() }
-            delay(200)
+            // Undispatched: the prepare is queued on the lock when async returns.
+            val newer = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { launcher.prepare() }
             assertFalse(newer.isCompleted)
             assertEquals(first, pending())
 
@@ -521,13 +521,13 @@ class AuthKitLauncherTest {
             val recreated = launcher(followerSessions)
             val leader = async(Dispatchers.IO) { launcher.complete(intent) }
             assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
-            val follower = async(Dispatchers.IO) { recreated.complete(intent) }
+            // Undispatched: the follower has joined the exchange when async returns.
+            val follower = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { recreated.complete(intent) }
             followerStore.entered.await()
             // The leader is done and the follower writes its session: a newer
             // sign-in waits, so the follower never writes after it.
             assertEquals("access_123", leader.await().accessToken)
-            val newer = async(Dispatchers.IO) { recreated.prepare() }
-            delay(200)
+            val newer = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { recreated.prepare() }
             assertFalse(newer.isCompleted)
             assertNull(pendingOrNull())
 
@@ -567,11 +567,11 @@ class AuthKitLauncherTest {
                 supervisorScope {
                     val leader = async(Dispatchers.IO) { launcher.complete(intent) }
                     leaderStore.entered.await()
-                    // The leader holds the lock for its session write; the follower joins,
-                    // then the change queues on the lock ahead of the follower's own write.
-                    val follower = async(Dispatchers.IO) { recreated.complete(intent) }
-                    val changed = async(Dispatchers.IO) { change(recreated) }
-                    delay(200)
+                    // The leader holds the lock for its session write. Undispatched: the
+                    // follower has joined, and the change is queued on the lock ahead of
+                    // the follower's own write, when each async returns.
+                    val follower = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { recreated.complete(intent) }
+                    val changed = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { change(recreated) }
                     assertFalse(changed.isCompleted)
 
                     leaderStore.release.complete(Unit)
@@ -598,8 +598,8 @@ class AuthKitLauncherTest {
 
             val completion = async(Dispatchers.IO) { launcher.complete(intent) }
             sessionStore.entered.await()
-            val cancel = async(Dispatchers.IO) { launcher.cancel() }
-            delay(200)
+            // Undispatched: the cancel is queued on the lock when async returns.
+            val cancel = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { launcher.cancel() }
             assertFalse(cancel.isCompleted)
 
             sessionStore.release.complete(Unit)
