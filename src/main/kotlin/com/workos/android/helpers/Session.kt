@@ -7,6 +7,7 @@ import com.nimbusds.jose.proc.JWSVerificationKeySelector
 import com.nimbusds.jose.proc.SecurityContext
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
+import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier
 import com.nimbusds.jwt.proc.DefaultJWTProcessor
 import com.workos.android.WorkOSClient
 import com.workos.android.WorkOSException
@@ -203,6 +204,9 @@ private object Jwks {
             val source = JWKSourceBuilder.create<SecurityContext>(url).build()
             DefaultJWTProcessor<SecurityContext>().apply {
                 jwsKeySelector = JWSVerificationKeySelector(JWSAlgorithm.RS256, source)
+                // The default claims verifier has no required claims. It does
+                // the `exp` check only when the token has the claim.
+                jwtClaimsSetVerifier = DefaultJWTClaimsVerifier<SecurityContext>(null, setOf("exp"))
             }
         }
 }
@@ -232,6 +236,9 @@ internal class JwksVerifier(
                 // verifier that checks `exp`/`nbf`.
                 val claims = Jwks.processor(baseUrl, clientId).process(SignedJWT.parse(accessToken), null)
                 if (!isUserAccessToken(claims)) return@withContext false
+                // The required claims of the verifier are claim names. A token
+                // with `"exp": null` has the name and no expiration time.
+                if (claims.expirationTime == null) return@withContext false
                 val accepted = issuers ?: return@withContext true
                 val iss = claims.issuer
                 iss != null && iss in accepted

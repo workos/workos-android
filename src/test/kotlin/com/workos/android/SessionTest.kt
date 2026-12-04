@@ -3,6 +3,8 @@ package com.workos.android
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.JWSObject
+import com.nimbusds.jose.Payload
 import com.nimbusds.jose.crypto.RSASSASigner
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
@@ -28,6 +30,11 @@ import com.workos.android.support.testClient
 import com.workos.android.support.testClientWithStatus
 import com.workos.android.userManagement
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -67,6 +74,23 @@ private fun signedJwt(
     val jwt = SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.keyID).build(), builder.build())
     jwt.sign(RSASSASigner(key))
     return jwt.serialize()
+}
+
+/**
+ * Signs a user access token from JSON that the test writes. The payload has no
+ * `exp` member unless [claims] adds one, so a test sets the JSON type of `exp`.
+ */
+private fun signedJwtFromJson(claims: JsonObjectBuilder.() -> Unit = {}): String {
+    val payload =
+        buildJsonObject {
+            put("sub", "user_01ABC")
+            put("sid", "session_01ABC")
+            put("auth_time", System.currentTimeMillis() / 1000)
+            claims()
+        }
+    val jws = JWSObject(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.keyID).build(), Payload(payload.toString()))
+    jws.sign(RSASSASigner(signingKey))
+    return jws.serialize()
 }
 
 private class FakeVerifier(
@@ -832,6 +856,77 @@ class SessionTest {
                 assertIs<AuthenticateSessionResult.Success>(
                     client.session.loadSealedSession(sealed, PASSWORD, listOf("https://issuer.example")).authenticate(),
                 )
+            }
+        }
+
+    @Test
+    fun `H05 authenticateWithSessionCookie rejects an access token with no exp claim`() =
+        runTest {
+            routedServer().use { server ->
+                val client = clientAgainst(server)
+                val sealed = Iron.seal(encodeSessionCookie(SessionCookieData(signedJwtFromJson(), "tok_r")), PASSWORD)
+
+                assertEquals(
+                    AuthenticateSessionResult.Failure(AuthenticateSessionFailureReason.INVALID_JWT),
+                    client.session.authenticateWithSessionCookie(sealed, PASSWORD),
+                )
+            }
+        }
+
+    @Test
+    fun `H05 authenticateWithSessionCookie rejects an access token with a null exp claim`() =
+        runTest {
+            routedServer().use { server ->
+                val client = clientAgainst(server)
+                val token = signedJwtFromJson { put("exp", JsonNull) }
+                val sealed = Iron.seal(encodeSessionCookie(SessionCookieData(token, "tok_r")), PASSWORD)
+
+                assertEquals(
+                    AuthenticateSessionResult.Failure(AuthenticateSessionFailureReason.INVALID_JWT),
+                    client.session.authenticateWithSessionCookie(sealed, PASSWORD),
+                )
+            }
+        }
+
+    @Test
+    fun `H05 authenticateWithSessionCookie rejects an access token with an exp claim that is not a number`() =
+        runTest {
+            routedServer().use { server ->
+                val client = clientAgainst(server)
+                val future = System.currentTimeMillis() / 1000 + 3600
+                val notNumbers =
+                    listOf(
+                        JsonPrimitive(future.toString()),
+                        JsonPrimitive(true),
+                        JsonArray(listOf(JsonPrimitive(future))),
+                        JsonObject(emptyMap()),
+                    )
+                for (exp in notNumbers) {
+                    val token = signedJwtFromJson { put("exp", exp) }
+                    val sealed = Iron.seal(encodeSessionCookie(SessionCookieData(token, "tok_r")), PASSWORD)
+
+                    assertEquals(
+                        AuthenticateSessionResult.Failure(AuthenticateSessionFailureReason.INVALID_JWT),
+                        client.session.authenticateWithSessionCookie(sealed, PASSWORD),
+                        "exp=$exp",
+                    )
+                }
+            }
+        }
+
+    @Test
+    fun `H05 authenticateWithSessionCookie accepts an access token with a numeric exp claim`() =
+        runTest {
+            routedServer().use { server ->
+                val client = clientAgainst(server)
+                val token = signedJwtFromJson { put("exp", System.currentTimeMillis() / 1000 + 3600) }
+                val sealed = Iron.seal(encodeSessionCookie(SessionCookieData(token, "tok_r")), PASSWORD)
+
+                val success =
+                    assertIs<AuthenticateSessionResult.Success>(
+                        client.session.authenticateWithSessionCookie(sealed, PASSWORD),
+                    )
+                assertEquals("session_01ABC", success.sessionId)
             }
         }
 
