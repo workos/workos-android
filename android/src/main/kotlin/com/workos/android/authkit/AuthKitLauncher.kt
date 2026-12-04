@@ -75,16 +75,6 @@ public class AuthKitLauncher internal constructor(
         now = now,
     )
 
-    /** Guards [inFlight]. */
-    private val inFlightMutex = Mutex()
-
-    /**
-     * The exchange that runs for each pending state, shared by every `complete`
-     * for the same redirect. The leader clears its slot before its result is
-     * released, so no caller finds a finished exchange here.
-     */
-    private val inFlight = HashMap<String, CompletableDeferred<AuthenticateResponse>>()
-
     /** Whether a sign-in has started and has not completed or been canceled. */
     public val isPending: Boolean
         get() = store.load() != null
@@ -171,9 +161,10 @@ public class AuthKitLauncher internal constructor(
      * stray redirect from another app cannot cancel it.
      *
      * A second `complete` for the same redirect, while the first still runs,
-     * awaits that exchange and returns its response: the single-use code is
-     * sent once. The exchange runs to its end when the caller is cancelled, so
-     * an Activity that is recreated during it does not lose the sign-in.
+     * awaits that exchange and returns its response, from this or from another
+     * launcher instance in the process: the single-use code is sent once. The
+     * exchange runs to its end when the caller is cancelled, so an Activity
+     * that is recreated during it does not lose the sign-in.
      *
      * @throws AuthKitSignInException.NoPendingSignIn when no sign-in is pending.
      * @throws AuthKitSignInException.InvalidRedirect when the intent carries no redirect, one with neither a code nor an error, or an error for another state; the pending sign-in is kept.
@@ -263,5 +254,17 @@ public class AuthKitLauncher internal constructor(
         public const val EXTRA_REDIRECT: String = "com.workos.android.authkit.REDIRECT"
 
         internal const val PREFS_NAME: String = "com.workos.android.authkit"
+
+        /** Guards [inFlight]. */
+        private val inFlightMutex = Mutex()
+
+        /**
+         * The exchange that runs for each pending state, shared by every `complete`
+         * for the same redirect from any launcher instance in the process: an
+         * Activity that is recreated during the exchange builds a new launcher and
+         * can complete the same intent again. The leader clears its slot before its
+         * result is released, so no caller finds a finished exchange here.
+         */
+        private val inFlight = HashMap<String, CompletableDeferred<AuthenticateResponse>>()
     }
 }
