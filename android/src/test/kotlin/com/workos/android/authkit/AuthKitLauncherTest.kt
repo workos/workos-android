@@ -89,8 +89,10 @@ class AuthKitLauncherTest {
             now = { 1_700_000_000_000L },
         )
 
-    private fun pending(): PendingSignIn =
-        assertNotNull(PendingSignInStore(context.getSharedPreferences(AuthKitLauncher.PREFS_NAME, Context.MODE_PRIVATE)).load())
+    private fun pendingOrNull(): PendingSignIn? =
+        PendingSignInStore(context.getSharedPreferences(AuthKitLauncher.PREFS_NAME, Context.MODE_PRIVATE)).load()
+
+    private fun pending(): PendingSignIn = assertNotNull(pendingOrNull())
 
     private fun redirectIntent(redirect: String): Intent = Intent().putExtra(AuthKitLauncher.EXTRA_REDIRECT, redirect)
 
@@ -500,6 +502,41 @@ class AuthKitLauncherTest {
             assertTrue(sessions.state.value is SessionState.SignedIn)
             assertNotEquals(first.state, pending().state)
             assertTrue(launcher.isPending)
+        }
+    }
+
+    @Test
+    fun `a prepare during a follower's session write waits for it`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS).setBody(AUTHENTICATE_RESPONSE))
+            val leaderSessions = SessionManager(client(), InMemorySessionStore())
+            val launcher = launcher(leaderSessions)
+            launcher.prepare()
+            val first = pending()
+            val intent = redirectIntent("myapp://callback?code=c&state=${first.state}")
+
+            // A recreated Activity builds its own launcher and manager; its manager's write is gated.
+            val followerStore = GatedSessionStore()
+            val followerSessions = SessionManager(client(), followerStore)
+            val recreated = launcher(followerSessions)
+            val leader = async(Dispatchers.IO) { launcher.complete(intent) }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            val follower = async(Dispatchers.IO) { recreated.complete(intent) }
+            followerStore.entered.await()
+            // The leader is done and the follower writes its session: a newer
+            // sign-in waits, so the follower never writes after it.
+            assertEquals("access_123", leader.await().accessToken)
+            val newer = async(Dispatchers.IO) { recreated.prepare() }
+            delay(200)
+            assertFalse(newer.isCompleted)
+            assertNull(pendingOrNull())
+
+            followerStore.release.complete(Unit)
+            assertEquals("access_123", follower.await().accessToken)
+            newer.await()
+            assertTrue(followerSessions.state.value is SessionState.SignedIn)
+            assertNotEquals(first.state, pending().state)
+            assertTrue(recreated.isPending)
         }
     }
 

@@ -186,9 +186,11 @@ public class AuthKitLauncher internal constructor(
      * A second `complete` for the same redirect, while the first still runs,
      * awaits that exchange and returns its response, from this or from another
      * launcher instance in the process: the single-use code is sent once. A
-     * launcher with another [SessionManager] signs that manager in as well. The
-     * exchange runs to its end when the caller is cancelled, so an Activity
-     * that is recreated during it does not lose the sign-in.
+     * launcher with another [SessionManager] signs that manager in as well,
+     * unless a newer sign-in started first; then that `complete` throws
+     * [AuthKitSignInException.Superseded]. The exchange runs to its end when
+     * the caller is cancelled, so an Activity that is recreated during it does
+     * not lose the sign-in.
      *
      * @throws AuthKitSignInException.NoPendingSignIn when no sign-in is pending.
      * @throws AuthKitSignInException.InvalidRedirect when the intent carries no redirect, one with neither a code nor an error, or an error for another state; the pending sign-in is kept.
@@ -235,8 +237,17 @@ public class AuthKitLauncher internal constructor(
         if (shared !== mine) {
             val response = shared.result.await()
             // The leader signed its own manager in. A recreated Activity that built
-            // a new manager over the same store must not stay signed out.
-            if (sessions != null && sessions !== shared.sessions) sessions.signIn(response)
+            // a new manager over the same store must not stay signed out. The write
+            // is ordered like the leader's: the leader cleared the record, so a
+            // record here is a newer sign-in, and it wins.
+            if (sessions != null && sessions !== shared.sessions) {
+                withContext(NonCancellable) {
+                    flowMutex.withLock {
+                        if (store.load() != null) throw AuthKitSignInException.Superseded
+                        sessions.signIn(response)
+                    }
+                }
+            }
             return response
         }
         return withContext(NonCancellable) {
@@ -298,10 +309,11 @@ public class AuthKitLauncher internal constructor(
         internal const val PREFS_NAME: String = "com.workos.android.authkit"
 
         /**
-         * Orders every change of the pending sign-in against the last step of an
-         * exchange. [prepare] and [cancel] hold it for their write; [exchange]
-         * holds it from the owner check through the session write and the clear.
-         * One for the process, like the store it orders.
+         * Orders every change of the pending sign-in against every session write
+         * of a sign-in. [prepare] and [cancel] hold it for their write; [exchange]
+         * holds it from the owner check through the session write and the clear;
+         * a `complete` that waits for a shared exchange holds it for its own
+         * session write. One for the process, like the store it orders.
          */
         private val flowMutex = Mutex()
 

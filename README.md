@@ -172,7 +172,8 @@ the session in after a newer sign-in started or a cancel returned. A second
 `complete` for the same redirect, while the first still runs, waits for that
 exchange and returns the same response, from this or from another launcher
 instance in the process, so the single-use code is sent once. A launcher with
-another session manager signs that manager in as well. The exchange runs to
+another session manager signs that manager in as well, unless a newer sign-in
+started first; then that `complete` throws `Superseded`. The exchange runs to
 its end when the caller is cancelled, for example when the Activity is
 recreated, so the sign-in is not lost.
 
