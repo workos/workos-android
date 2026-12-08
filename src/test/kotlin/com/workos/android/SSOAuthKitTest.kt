@@ -1,7 +1,7 @@
 // @oagen-ignore-file
 package com.workos.android
 
-import com.workos.android.enums.SSOProvider
+import com.workos.android.enums.SsoProvider
 import com.workos.android.helpers.getAuthorizationUrlWithPkce
 import com.workos.android.helpers.ssoAuthorizationUrlWithPkce
 import com.workos.android.support.testClient
@@ -38,7 +38,7 @@ class SSOAuthKitTest {
             val result =
                 client.sso.getAuthorizationUrlWithPkce(
                     redirectUri = "app://callback",
-                    provider = SSOProvider.GoogleOAuth,
+                    provider = SsoProvider.GoogleOAuth,
                     connection = "conn_123",
                     organization = "org_123",
                     domainHint = "example.com",

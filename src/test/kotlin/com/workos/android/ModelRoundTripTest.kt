@@ -2,55 +2,47 @@
 
 package com.workos.android
 
-import com.workos.android.enums.AgentAdminValidateCredentialRequestType
-import com.workos.android.enums.AgentRegistrationKind
-import com.workos.android.enums.AgentRegistrationStatus
-import com.workos.android.enums.AuditLogConfigurationLogStreamState
-import com.workos.android.enums.AuditLogConfigurationLogStreamType
-import com.workos.android.enums.AuditLogConfigurationState
-import com.workos.android.enums.AuditLogExportState
-import com.workos.android.models.ActionAuthenticationDenied
-import com.workos.android.models.ActionAuthenticationDeniedData
-import com.workos.android.models.ActionUserRegistrationDenied
-import com.workos.android.models.ActionUserRegistrationDeniedData
-import com.workos.android.models.Actor
-import com.workos.android.models.AddRolePermission
-import com.workos.android.models.AgentAdminLinkClaimAttemptToExternalUserRequest
-import com.workos.android.models.AgentAdminLinkClaimAttemptToExternalUserRequestUser
-import com.workos.android.models.AgentAdminValidateCredentialRequest
-import com.workos.android.models.AgentCredentialValidation
-import com.workos.android.models.AgentRegistration
-import com.workos.android.models.AgentRegistrationAgentIdentity
-import com.workos.android.models.AgentRegistrationClaim
-import com.workos.android.models.AgentRegistrationClaimAttemptCreated
-import com.workos.android.models.AgentRegistrationClaimAttemptCreatedData
-import com.workos.android.models.AgentRegistrationClaimClaimCompletion
-import com.workos.android.models.AgentRegistrationDeleted
-import com.workos.android.models.AgentRegistrationDeletedData
-import com.workos.android.models.AgentRegistrationExpired
-import com.workos.android.models.AgentRegistrationExpiredData
-import com.workos.android.models.AgentRegistrationOrganizationSwitched
-import com.workos.android.models.AgentRegistrationOrganizationSwitchedData
-import com.workos.android.models.AgentRegistrationRefreshed
-import com.workos.android.models.AgentRegistrationRefreshedData
-import com.workos.android.models.AgentRegistrationRevoked
-import com.workos.android.models.AgentRegistrationRevokedData
-import com.workos.android.models.ApiKeyInstallation
-import com.workos.android.models.ApiKeyUpdatedDataPreviousAttribute
-import com.workos.android.models.ApplicationCredentialsListItem
-import com.workos.android.models.AssignRole
-import com.workos.android.models.AuditLogAction
-import com.workos.android.models.AuditLogConfiguration
-import com.workos.android.models.AuditLogConfigurationLogStream
-import com.workos.android.models.AuditLogEvent
-import com.workos.android.models.AuditLogEventActor
-import com.workos.android.models.AuditLogEventContext
-import com.workos.android.models.AuditLogEventCreateResponse
-import com.workos.android.models.AuditLogEventIngestion
-import com.workos.android.models.AuditLogEventTarget
-import com.workos.android.models.AuditLogExport
-import com.workos.android.models.AuditLogSchema
-import com.workos.android.models.AuditLogSchemaTarget
+import com.workos.android.models.AccessDeniedOAuthErrorBody
+import com.workos.android.models.ActionDeniedErrorBody
+import com.workos.android.models.ApplicationConsentRequiredErrorBody
+import com.workos.android.models.AuthenticateResponse
+import com.workos.android.models.AuthenticateResponseImpersonator
+import com.workos.android.models.AuthenticateResponseOAuthToken
+import com.workos.android.models.AuthenticationMethodNotAllowedErrorBody
+import com.workos.android.models.AuthenticationMethodNotAllowedOAuthErrorBody
+import com.workos.android.models.AuthorizationCodeSessionAuthenticateRequest
+import com.workos.android.models.AuthorizationPendingOAuthErrorBody
+import com.workos.android.models.CodeChallengeNotFoundErrorBody
+import com.workos.android.models.DailyQuotaExceededErrorBody
+import com.workos.android.models.DeviceAuthorizationResponse
+import com.workos.android.models.DeviceCodeSessionAuthenticateRequest
+import com.workos.android.models.EmailCompletionRequiredErrorBodyWithEmailCompletionToken
+import com.workos.android.models.EmailPasswordAuthDisabledErrorBody
+import com.workos.android.models.EmailVerificationRequiredErrorBody
+import com.workos.android.models.ErrorBody
+import com.workos.android.models.ErrorBodyWithCode
+import com.workos.android.models.ExpiredTokenOAuthErrorBody
+import com.workos.android.models.ExtraAttributesRequiredOAuthErrorBody
+import com.workos.android.models.InvalidClientOAuthErrorBody
+import com.workos.android.models.InvalidConnectionOAuthErrorBody
+import com.workos.android.models.InvalidCredentialsErrorBody
+import com.workos.android.models.InvalidGrantOAuthErrorBody
+import com.workos.android.models.InvalidLinkAuthorizationCodeOAuthErrorBody
+import com.workos.android.models.InvalidOneTimeCodeErrorBody
+import com.workos.android.models.InvalidOrganizationIdErrorBody
+import com.workos.android.models.InvalidPendingAuthenticationTokenErrorBody
+import com.workos.android.models.InvalidProfileOAuthErrorBody
+import com.workos.android.models.InvalidRequestOAuthErrorBody
+import com.workos.android.models.InvitationCannotBeUsedForEmailOAuthErrorBody
+import com.workos.android.models.InvitationInvalidOAuthErrorBody
+import com.workos.android.models.JwksResponse
+import com.workos.android.models.JwksResponseKeys
+import com.workos.android.models.MfaChallengeErrorBody
+import com.workos.android.models.MfaEnrollmentErrorBody
+import com.workos.android.models.MfaEnrollmentOAuthErrorBody
+import com.workos.android.models.MustUseSsoForSelectedOrganizationMessageErrorBody
+import com.workos.android.models.OAuthErrorBody
+import com.workos.android.models.User
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
@@ -69,401 +61,401 @@ class ModelRoundTripTest {
         }
 
     @Test
-    fun `ActionAuthenticationDenied round-trips through JSON`() {
-        val original = ActionAuthenticationDenied(`object` = "event", id = "test_id", event = "action.authentication.denied", data = ActionAuthenticationDeniedData(actionEndpointId = "test_action_endpoint_id", actionExecutionId = "test_action_execution_id", type = "authentication", verdict = "Deny", userId = "test_user_id", organizationId = "test_organization_id", email = "test_email", ipAddress = "test_ip_address", userAgent = "test_user_agent"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `AccessDeniedOAuthErrorBody round-trips through JSON`() {
+        val original = AccessDeniedOAuthErrorBody(error = "access_denied", errorDescription = "test_error_description")
 
-        val encoded = json.encodeToString(ActionAuthenticationDenied.serializer(), original)
-        val decoded = json.decodeFromString(ActionAuthenticationDenied.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `ActionAuthenticationDeniedData round-trips through JSON`() {
-        val original = ActionAuthenticationDeniedData(actionEndpointId = "test_action_endpoint_id", actionExecutionId = "test_action_execution_id", type = "authentication", verdict = "Deny", userId = "test_user_id", organizationId = "test_organization_id", email = "test_email", ipAddress = "test_ip_address", userAgent = "test_user_agent")
-
-        val encoded = json.encodeToString(ActionAuthenticationDeniedData.serializer(), original)
-        val decoded = json.decodeFromString(ActionAuthenticationDeniedData.serializer(), encoded)
+        val encoded = json.encodeToString(AccessDeniedOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(AccessDeniedOAuthErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `ActionUserRegistrationDenied round-trips through JSON`() {
-        val original = ActionUserRegistrationDenied(`object` = "event", id = "test_id", event = "action.user_registration.denied", data = ActionUserRegistrationDeniedData(actionEndpointId = "test_action_endpoint_id", actionExecutionId = "test_action_execution_id", type = "user_registration", verdict = "Deny", organizationId = "test_organization_id", email = "test_email", ipAddress = "test_ip_address", userAgent = "test_user_agent"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `ActionDeniedErrorBody round-trips through JSON`() {
+        val original = ActionDeniedErrorBody(code = "action_denied", message = "test_message")
 
-        val encoded = json.encodeToString(ActionUserRegistrationDenied.serializer(), original)
-        val decoded = json.decodeFromString(ActionUserRegistrationDenied.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `ActionUserRegistrationDeniedData round-trips through JSON`() {
-        val original = ActionUserRegistrationDeniedData(actionEndpointId = "test_action_endpoint_id", actionExecutionId = "test_action_execution_id", type = "user_registration", verdict = "Deny", organizationId = "test_organization_id", email = "test_email", ipAddress = "test_ip_address", userAgent = "test_user_agent")
-
-        val encoded = json.encodeToString(ActionUserRegistrationDeniedData.serializer(), original)
-        val decoded = json.decodeFromString(ActionUserRegistrationDeniedData.serializer(), encoded)
+        val encoded = json.encodeToString(ActionDeniedErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(ActionDeniedErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `Actor round-trips through JSON`() {
-        val original = Actor(id = "test_id", name = "test_name")
+    fun `ApplicationConsentRequiredErrorBody round-trips through JSON`() {
+        val original = ApplicationConsentRequiredErrorBody(code = "application_consent_required", message = "test_message")
 
-        val encoded = json.encodeToString(Actor.serializer(), original)
-        val decoded = json.decodeFromString(Actor.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AddRolePermission round-trips through JSON`() {
-        val original = AddRolePermission(slug = "test_slug")
-
-        val encoded = json.encodeToString(AddRolePermission.serializer(), original)
-        val decoded = json.decodeFromString(AddRolePermission.serializer(), encoded)
+        val encoded = json.encodeToString(ApplicationConsentRequiredErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(ApplicationConsentRequiredErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentAdminLinkClaimAttemptToExternalUserRequest round-trips through JSON`() {
-        val original = AgentAdminLinkClaimAttemptToExternalUserRequest(type = "link_external_user", claimAttemptToken = "test_claim_attempt_token", user = AgentAdminLinkClaimAttemptToExternalUserRequestUser(email = "test_email", externalId = "test_external_id"))
+    fun `AuthenticateResponse round-trips through JSON`() {
+        val original = AuthenticateResponse(user = User(`object` = "user", id = "test_id", firstName = "test_first_name", lastName = "test_last_name", profilePictureUrl = "test_profile_picture_url", email = "test_email", emailVerified = true, externalId = "test_external_id", lastSignInAt = Instant.parse("2023-01-01T00:00:00Z"), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z")), accessToken = "test_access_token", refreshToken = "test_refresh_token")
 
-        val encoded = json.encodeToString(AgentAdminLinkClaimAttemptToExternalUserRequest.serializer(), original)
-        val decoded = json.decodeFromString(AgentAdminLinkClaimAttemptToExternalUserRequest.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentAdminLinkClaimAttemptToExternalUserRequestUser round-trips through JSON`() {
-        val original = AgentAdminLinkClaimAttemptToExternalUserRequestUser(email = "test_email", externalId = "test_external_id")
-
-        val encoded = json.encodeToString(AgentAdminLinkClaimAttemptToExternalUserRequestUser.serializer(), original)
-        val decoded = json.decodeFromString(AgentAdminLinkClaimAttemptToExternalUserRequestUser.serializer(), encoded)
+        val encoded = json.encodeToString(AuthenticateResponse.serializer(), original)
+        val decoded = json.decodeFromString(AuthenticateResponse.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentAdminValidateCredentialRequest round-trips through JSON`() {
-        val original = AgentAdminValidateCredentialRequest(type = AgentAdminValidateCredentialRequestType.fromRawValue("api_key"), credential = "test_credential")
+    fun `AuthenticateResponseImpersonator round-trips through JSON`() {
+        val original = AuthenticateResponseImpersonator(email = "test_email", reason = "test_reason")
 
-        val encoded = json.encodeToString(AgentAdminValidateCredentialRequest.serializer(), original)
-        val decoded = json.decodeFromString(AgentAdminValidateCredentialRequest.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentCredentialValidation round-trips through JSON`() {
-        val original = AgentCredentialValidation(valid = true, registrationId = "test_registration_id", expiresAt = Instant.parse("2023-01-01T00:00:00Z"))
-
-        val encoded = json.encodeToString(AgentCredentialValidation.serializer(), original)
-        val decoded = json.decodeFromString(AgentCredentialValidation.serializer(), encoded)
+        val encoded = json.encodeToString(AuthenticateResponseImpersonator.serializer(), original)
+        val decoded = json.decodeFromString(AuthenticateResponseImpersonator.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistration round-trips through JSON`() {
-        val original = AgentRegistration(id = "test_id", agentIdentity = AgentRegistrationAgentIdentity(id = "test_id", userlandUserId = "test_userland_user_id", createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z")), organizationId = "test_organization_id", status = AgentRegistrationStatus.fromRawValue("unverified"), kind = AgentRegistrationKind.fromRawValue("anonymous"), claim = AgentRegistrationClaim(id = "test_id", claimCompletion = AgentRegistrationClaimClaimCompletion(id = "test_id", createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"), expiresAt = Instant.parse("2023-01-01T00:00:00Z"), claimedAt = Instant.parse("2023-01-01T00:00:00Z")), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"), expiresAt = Instant.parse("2023-01-01T00:00:00Z")), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `AuthenticateResponseOAuthToken round-trips through JSON`() {
+        val original = AuthenticateResponseOAuthToken(provider = "test_provider", refreshToken = "test_refresh_token", accessToken = "test_access_token", expiresAt = 1L, scopes = listOf("test_scopes"))
 
-        val encoded = json.encodeToString(AgentRegistration.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistration.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationAgentIdentity round-trips through JSON`() {
-        val original = AgentRegistrationAgentIdentity(id = "test_id", userlandUserId = "test_userland_user_id", createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"))
-
-        val encoded = json.encodeToString(AgentRegistrationAgentIdentity.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationAgentIdentity.serializer(), encoded)
+        val encoded = json.encodeToString(AuthenticateResponseOAuthToken.serializer(), original)
+        val decoded = json.decodeFromString(AuthenticateResponseOAuthToken.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationClaim round-trips through JSON`() {
-        val original = AgentRegistrationClaim(id = "test_id", claimCompletion = AgentRegistrationClaimClaimCompletion(id = "test_id", createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"), expiresAt = Instant.parse("2023-01-01T00:00:00Z"), claimedAt = Instant.parse("2023-01-01T00:00:00Z")), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"), expiresAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `AuthenticationMethodNotAllowedErrorBody round-trips through JSON`() {
+        val original = AuthenticationMethodNotAllowedErrorBody(code = "authentication_method_not_allowed", message = "test_message")
 
-        val encoded = json.encodeToString(AgentRegistrationClaim.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationClaim.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationClaimAttemptCreated round-trips through JSON`() {
-        val original = AgentRegistrationClaimAttemptCreated(`object` = "event", id = "test_id", event = "agent.registration.claim.attempt.created", data = AgentRegistrationClaimAttemptCreatedData(`object` = "agent_registration_claim_attempt", id = "test_id", agentRegistrationId = "test_agent_registration_id", agentRegistrationClaimId = "test_agent_registration_claim_id", loginHint = "test_login_hint", expiresAt = "test_expires_at", createdAt = "test_created_at", updatedAt = "test_updated_at"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
-
-        val encoded = json.encodeToString(AgentRegistrationClaimAttemptCreated.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationClaimAttemptCreated.serializer(), encoded)
+        val encoded = json.encodeToString(AuthenticationMethodNotAllowedErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(AuthenticationMethodNotAllowedErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationClaimAttemptCreatedData round-trips through JSON`() {
-        val original = AgentRegistrationClaimAttemptCreatedData(`object` = "agent_registration_claim_attempt", id = "test_id", agentRegistrationId = "test_agent_registration_id", agentRegistrationClaimId = "test_agent_registration_claim_id", loginHint = "test_login_hint", expiresAt = "test_expires_at", createdAt = "test_created_at", updatedAt = "test_updated_at")
+    fun `AuthenticationMethodNotAllowedOAuthErrorBody round-trips through JSON`() {
+        val original = AuthenticationMethodNotAllowedOAuthErrorBody(error = "authentication_method_not_allowed", errorDescription = "test_error_description")
 
-        val encoded = json.encodeToString(AgentRegistrationClaimAttemptCreatedData.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationClaimAttemptCreatedData.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationClaimClaimCompletion round-trips through JSON`() {
-        val original = AgentRegistrationClaimClaimCompletion(id = "test_id", createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"), expiresAt = Instant.parse("2023-01-01T00:00:00Z"), claimedAt = Instant.parse("2023-01-01T00:00:00Z"))
-
-        val encoded = json.encodeToString(AgentRegistrationClaimClaimCompletion.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationClaimClaimCompletion.serializer(), encoded)
+        val encoded = json.encodeToString(AuthenticationMethodNotAllowedOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(AuthenticationMethodNotAllowedOAuthErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationDeleted round-trips through JSON`() {
-        val original = AgentRegistrationDeleted(`object` = "event", id = "test_id", event = "agent.registration.deleted", data = AgentRegistrationDeletedData(agentRegistrationId = "test_agent_registration_id"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `AuthorizationCodeSessionAuthenticateRequest round-trips through JSON`() {
+        val original = AuthorizationCodeSessionAuthenticateRequest(clientId = "test_client_id", grantType = "authorization_code", code = "test_code")
 
-        val encoded = json.encodeToString(AgentRegistrationDeleted.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationDeleted.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationDeletedData round-trips through JSON`() {
-        val original = AgentRegistrationDeletedData(agentRegistrationId = "test_agent_registration_id")
-
-        val encoded = json.encodeToString(AgentRegistrationDeletedData.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationDeletedData.serializer(), encoded)
+        val encoded = json.encodeToString(AuthorizationCodeSessionAuthenticateRequest.serializer(), original)
+        val decoded = json.decodeFromString(AuthorizationCodeSessionAuthenticateRequest.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationExpired round-trips through JSON`() {
-        val original = AgentRegistrationExpired(`object` = "event", id = "test_id", event = "agent.registration.expired", data = AgentRegistrationExpiredData(agentRegistrationId = "test_agent_registration_id"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `AuthorizationPendingOAuthErrorBody round-trips through JSON`() {
+        val original = AuthorizationPendingOAuthErrorBody(error = "authorization_pending", errorDescription = "test_error_description")
 
-        val encoded = json.encodeToString(AgentRegistrationExpired.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationExpired.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationExpiredData round-trips through JSON`() {
-        val original = AgentRegistrationExpiredData(agentRegistrationId = "test_agent_registration_id")
-
-        val encoded = json.encodeToString(AgentRegistrationExpiredData.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationExpiredData.serializer(), encoded)
+        val encoded = json.encodeToString(AuthorizationPendingOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(AuthorizationPendingOAuthErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationOrganizationSwitched round-trips through JSON`() {
-        val original = AgentRegistrationOrganizationSwitched(`object` = "event", id = "test_id", event = "agent.registration.organization.switched", data = AgentRegistrationOrganizationSwitchedData(agentRegistrationId = "test_agent_registration_id", fromOrganizationId = "test_from_organization_id", toOrganizationId = "test_to_organization_id"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `CodeChallengeNotFoundErrorBody round-trips through JSON`() {
+        val original = CodeChallengeNotFoundErrorBody(code = "code_challenge_not_found", message = "test_message")
 
-        val encoded = json.encodeToString(AgentRegistrationOrganizationSwitched.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationOrganizationSwitched.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationOrganizationSwitchedData round-trips through JSON`() {
-        val original = AgentRegistrationOrganizationSwitchedData(agentRegistrationId = "test_agent_registration_id", fromOrganizationId = "test_from_organization_id", toOrganizationId = "test_to_organization_id")
-
-        val encoded = json.encodeToString(AgentRegistrationOrganizationSwitchedData.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationOrganizationSwitchedData.serializer(), encoded)
+        val encoded = json.encodeToString(CodeChallengeNotFoundErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(CodeChallengeNotFoundErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationRefreshed round-trips through JSON`() {
-        val original = AgentRegistrationRefreshed(`object` = "event", id = "test_id", event = "agent.registration.refreshed", data = AgentRegistrationRefreshedData(agentRegistrationId = "test_agent_registration_id"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `DailyQuotaExceededErrorBody round-trips through JSON`() {
+        val original = DailyQuotaExceededErrorBody(code = "daily_quota_exceeded", message = "test_message")
 
-        val encoded = json.encodeToString(AgentRegistrationRefreshed.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationRefreshed.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationRefreshedData round-trips through JSON`() {
-        val original = AgentRegistrationRefreshedData(agentRegistrationId = "test_agent_registration_id")
-
-        val encoded = json.encodeToString(AgentRegistrationRefreshedData.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationRefreshedData.serializer(), encoded)
+        val encoded = json.encodeToString(DailyQuotaExceededErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(DailyQuotaExceededErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AgentRegistrationRevoked round-trips through JSON`() {
-        val original = AgentRegistrationRevoked(`object` = "event", id = "test_id", event = "agent.registration.revoked", data = AgentRegistrationRevokedData(agentRegistrationId = "test_agent_registration_id"), createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `DeviceAuthorizationResponse round-trips through JSON`() {
+        val original = DeviceAuthorizationResponse(deviceCode = "test_device_code", userCode = "test_user_code", verificationUri = "test_verification_uri", expiresIn = 1.5)
 
-        val encoded = json.encodeToString(AgentRegistrationRevoked.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationRevoked.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AgentRegistrationRevokedData round-trips through JSON`() {
-        val original = AgentRegistrationRevokedData(agentRegistrationId = "test_agent_registration_id")
-
-        val encoded = json.encodeToString(AgentRegistrationRevokedData.serializer(), original)
-        val decoded = json.decodeFromString(AgentRegistrationRevokedData.serializer(), encoded)
+        val encoded = json.encodeToString(DeviceAuthorizationResponse.serializer(), original)
+        val decoded = json.decodeFromString(DeviceAuthorizationResponse.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `ApiKeyInstallation round-trips through JSON`() {
-        val original = ApiKeyInstallation(secret = "test_secret", userId = "test_user_id")
+    fun `DeviceCodeSessionAuthenticateRequest round-trips through JSON`() {
+        val original = DeviceCodeSessionAuthenticateRequest(clientId = "test_client_id", grantType = "urn:ietf:params:oauth:grant-type:device_code", deviceCode = "test_device_code")
 
-        val encoded = json.encodeToString(ApiKeyInstallation.serializer(), original)
-        val decoded = json.decodeFromString(ApiKeyInstallation.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `ApiKeyUpdatedDataPreviousAttribute round-trips through JSON`() {
-        val original = ApiKeyUpdatedDataPreviousAttribute(expiresAt = Instant.parse("2023-01-01T00:00:00Z"))
-
-        val encoded = json.encodeToString(ApiKeyUpdatedDataPreviousAttribute.serializer(), original)
-        val decoded = json.decodeFromString(ApiKeyUpdatedDataPreviousAttribute.serializer(), encoded)
+        val encoded = json.encodeToString(DeviceCodeSessionAuthenticateRequest.serializer(), original)
+        val decoded = json.decodeFromString(DeviceCodeSessionAuthenticateRequest.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `ApplicationCredentialsListItem round-trips through JSON`() {
-        val original = ApplicationCredentialsListItem(`object` = "connect_application_secret", id = "test_id", secretHint = "test_secret_hint", lastUsedAt = Instant.parse("2023-01-01T00:00:00Z"), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `EmailCompletionRequiredErrorBodyWithEmailCompletionToken round-trips through JSON`() {
+        val original = EmailCompletionRequiredErrorBodyWithEmailCompletionToken(code = "email_completion_required", message = "test_message", emailCompletionToken = "test_email_completion_token")
 
-        val encoded = json.encodeToString(ApplicationCredentialsListItem.serializer(), original)
-        val decoded = json.decodeFromString(ApplicationCredentialsListItem.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AssignRole round-trips through JSON`() {
-        val original = AssignRole(roleSlug = "test_role_slug")
-
-        val encoded = json.encodeToString(AssignRole.serializer(), original)
-        val decoded = json.decodeFromString(AssignRole.serializer(), encoded)
+        val encoded = json.encodeToString(EmailCompletionRequiredErrorBodyWithEmailCompletionToken.serializer(), original)
+        val decoded = json.decodeFromString(EmailCompletionRequiredErrorBodyWithEmailCompletionToken.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AuditLogAction round-trips through JSON`() {
-        val original = AuditLogAction(`object` = "audit_log_action", name = "test_name", schema = AuditLogSchema(`object` = "audit_log_schema", version = 1L, targets = listOf(AuditLogSchemaTarget(type = "test_type")), createdAt = Instant.parse("2023-01-01T00:00:00Z")), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `EmailPasswordAuthDisabledErrorBody round-trips through JSON`() {
+        val original = EmailPasswordAuthDisabledErrorBody(code = "email_password_auth_disabled", message = "test_message")
 
-        val encoded = json.encodeToString(AuditLogAction.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogAction.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AuditLogConfiguration round-trips through JSON`() {
-        val original = AuditLogConfiguration(organizationId = "test_organization_id", retentionPeriodInDays = 1L, state = AuditLogConfigurationState.fromRawValue("active"))
-
-        val encoded = json.encodeToString(AuditLogConfiguration.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogConfiguration.serializer(), encoded)
+        val encoded = json.encodeToString(EmailPasswordAuthDisabledErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(EmailPasswordAuthDisabledErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AuditLogConfigurationLogStream round-trips through JSON`() {
-        val original = AuditLogConfigurationLogStream(id = "test_id", type = AuditLogConfigurationLogStreamType.fromRawValue("AzureSentinel"), state = AuditLogConfigurationLogStreamState.fromRawValue("active"), lastSyncedAt = "test_last_synced_at", createdAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `EmailVerificationRequiredErrorBody round-trips through JSON`() {
+        val original = EmailVerificationRequiredErrorBody(code = "email_verification_required", message = "test_message")
 
-        val encoded = json.encodeToString(AuditLogConfigurationLogStream.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogConfigurationLogStream.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AuditLogEvent round-trips through JSON`() {
-        val original = AuditLogEvent(action = "test_action", occurredAt = Instant.parse("2023-01-01T00:00:00Z"), actor = AuditLogEventActor(id = "test_id", type = "test_type"), targets = listOf(AuditLogEventTarget(id = "test_id", type = "test_type")), context = AuditLogEventContext(location = "test_location"))
-
-        val encoded = json.encodeToString(AuditLogEvent.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogEvent.serializer(), encoded)
+        val encoded = json.encodeToString(EmailVerificationRequiredErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(EmailVerificationRequiredErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AuditLogEventActor round-trips through JSON`() {
-        val original = AuditLogEventActor(id = "test_id", type = "test_type")
+    fun `ErrorBody round-trips through JSON`() {
+        val original = ErrorBody(message = "test_message")
 
-        val encoded = json.encodeToString(AuditLogEventActor.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogEventActor.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AuditLogEventContext round-trips through JSON`() {
-        val original = AuditLogEventContext(location = "test_location")
-
-        val encoded = json.encodeToString(AuditLogEventContext.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogEventContext.serializer(), encoded)
+        val encoded = json.encodeToString(ErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(ErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AuditLogEventCreateResponse round-trips through JSON`() {
-        val original = AuditLogEventCreateResponse(success = true)
+    fun `ErrorBodyWithCode round-trips through JSON`() {
+        val original = ErrorBodyWithCode(code = "test_code", message = "test_message")
 
-        val encoded = json.encodeToString(AuditLogEventCreateResponse.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogEventCreateResponse.serializer(), encoded)
-
-        assertEquals(original, decoded)
-    }
-
-    @Test
-    fun `AuditLogEventIngestion round-trips through JSON`() {
-        val original = AuditLogEventIngestion(organizationId = "test_organization_id", event = AuditLogEvent(action = "test_action", occurredAt = Instant.parse("2023-01-01T00:00:00Z"), actor = AuditLogEventActor(id = "test_id", type = "test_type"), targets = listOf(AuditLogEventTarget(id = "test_id", type = "test_type")), context = AuditLogEventContext(location = "test_location")))
-
-        val encoded = json.encodeToString(AuditLogEventIngestion.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogEventIngestion.serializer(), encoded)
+        val encoded = json.encodeToString(ErrorBodyWithCode.serializer(), original)
+        val decoded = json.decodeFromString(ErrorBodyWithCode.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AuditLogEventTarget round-trips through JSON`() {
-        val original = AuditLogEventTarget(id = "test_id", type = "test_type")
+    fun `ExpiredTokenOAuthErrorBody round-trips through JSON`() {
+        val original = ExpiredTokenOAuthErrorBody(error = "expired_token", errorDescription = "test_error_description")
 
-        val encoded = json.encodeToString(AuditLogEventTarget.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogEventTarget.serializer(), encoded)
+        val encoded = json.encodeToString(ExpiredTokenOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(ExpiredTokenOAuthErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }
 
     @Test
-    fun `AuditLogExport round-trips through JSON`() {
-        val original = AuditLogExport(`object` = "audit_log_export", id = "test_id", state = AuditLogExportState.fromRawValue("pending"), createdAt = Instant.parse("2023-01-01T00:00:00Z"), updatedAt = Instant.parse("2023-01-01T00:00:00Z"))
+    fun `ExtraAttributesRequiredOAuthErrorBody round-trips through JSON`() {
+        val original = ExtraAttributesRequiredOAuthErrorBody(error = "extra_attributes_required", errorDescription = "test_error_description")
 
-        val encoded = json.encodeToString(AuditLogExport.serializer(), original)
-        val decoded = json.decodeFromString(AuditLogExport.serializer(), encoded)
+        val encoded = json.encodeToString(ExtraAttributesRequiredOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(ExtraAttributesRequiredOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidClientOAuthErrorBody round-trips through JSON`() {
+        val original = InvalidClientOAuthErrorBody(error = "invalid_client", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvalidClientOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidClientOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidConnectionOAuthErrorBody round-trips through JSON`() {
+        val original = InvalidConnectionOAuthErrorBody(error = "invalid_connection", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvalidConnectionOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidConnectionOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidCredentialsErrorBody round-trips through JSON`() {
+        val original = InvalidCredentialsErrorBody(code = "invalid_credentials", message = "test_message")
+
+        val encoded = json.encodeToString(InvalidCredentialsErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidCredentialsErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidGrantOAuthErrorBody round-trips through JSON`() {
+        val original = InvalidGrantOAuthErrorBody(error = "invalid_grant", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvalidGrantOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidGrantOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidLinkAuthorizationCodeOAuthErrorBody round-trips through JSON`() {
+        val original = InvalidLinkAuthorizationCodeOAuthErrorBody(error = "invalid_link_authorization_code", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvalidLinkAuthorizationCodeOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidLinkAuthorizationCodeOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidOneTimeCodeErrorBody round-trips through JSON`() {
+        val original = InvalidOneTimeCodeErrorBody(code = "invalid_one_time_code", message = "test_message")
+
+        val encoded = json.encodeToString(InvalidOneTimeCodeErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidOneTimeCodeErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidOrganizationIdErrorBody round-trips through JSON`() {
+        val original = InvalidOrganizationIdErrorBody(code = "invalid_organization_id", message = "test_message")
+
+        val encoded = json.encodeToString(InvalidOrganizationIdErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidOrganizationIdErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidPendingAuthenticationTokenErrorBody round-trips through JSON`() {
+        val original = InvalidPendingAuthenticationTokenErrorBody(code = "invalid_pending_authentication_token", message = "test_message")
+
+        val encoded = json.encodeToString(InvalidPendingAuthenticationTokenErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidPendingAuthenticationTokenErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidProfileOAuthErrorBody round-trips through JSON`() {
+        val original = InvalidProfileOAuthErrorBody(error = "invalid_profile", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvalidProfileOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidProfileOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvalidRequestOAuthErrorBody round-trips through JSON`() {
+        val original = InvalidRequestOAuthErrorBody(error = "invalid_request", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvalidRequestOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvalidRequestOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvitationCannotBeUsedForEmailOAuthErrorBody round-trips through JSON`() {
+        val original = InvitationCannotBeUsedForEmailOAuthErrorBody(error = "invitation_cannot_be_used_for_email", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvitationCannotBeUsedForEmailOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvitationCannotBeUsedForEmailOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `InvitationInvalidOAuthErrorBody round-trips through JSON`() {
+        val original = InvitationInvalidOAuthErrorBody(error = "invitation_invalid", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(InvitationInvalidOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(InvitationInvalidOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `JwksResponse round-trips through JSON`() {
+        val original = JwksResponse(keys = listOf(JwksResponseKeys(alg = "RS256", kty = "RSA", use = "sig", x5C = listOf("test_x5c"), n = "test_n", e = "test_e", kid = "test_kid", x5TS256 = "test_x5t#S256")))
+
+        val encoded = json.encodeToString(JwksResponse.serializer(), original)
+        val decoded = json.decodeFromString(JwksResponse.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `JwksResponseKeys round-trips through JSON`() {
+        val original = JwksResponseKeys(alg = "RS256", kty = "RSA", use = "sig", x5C = listOf("test_x5c"), n = "test_n", e = "test_e", kid = "test_kid", x5TS256 = "test_x5t#S256")
+
+        val encoded = json.encodeToString(JwksResponseKeys.serializer(), original)
+        val decoded = json.decodeFromString(JwksResponseKeys.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `MfaChallengeErrorBody round-trips through JSON`() {
+        val original = MfaChallengeErrorBody(code = "mfa_challenge", message = "test_message")
+
+        val encoded = json.encodeToString(MfaChallengeErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(MfaChallengeErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `MfaEnrollmentErrorBody round-trips through JSON`() {
+        val original = MfaEnrollmentErrorBody(code = "mfa_enrollment", message = "test_message")
+
+        val encoded = json.encodeToString(MfaEnrollmentErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(MfaEnrollmentErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `MfaEnrollmentOAuthErrorBody round-trips through JSON`() {
+        val original = MfaEnrollmentOAuthErrorBody(error = "mfa_enrollment", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(MfaEnrollmentOAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(MfaEnrollmentOAuthErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `MustUseSsoForSelectedOrganizationMessageErrorBody round-trips through JSON`() {
+        val original = MustUseSsoForSelectedOrganizationMessageErrorBody(message = "Must use SSO for selected organization")
+
+        val encoded = json.encodeToString(MustUseSsoForSelectedOrganizationMessageErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(MustUseSsoForSelectedOrganizationMessageErrorBody.serializer(), encoded)
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `OAuthErrorBody round-trips through JSON`() {
+        val original = OAuthErrorBody(error = "test_error", errorDescription = "test_error_description")
+
+        val encoded = json.encodeToString(OAuthErrorBody.serializer(), original)
+        val decoded = json.decodeFromString(OAuthErrorBody.serializer(), encoded)
 
         assertEquals(original, decoded)
     }

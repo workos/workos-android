@@ -15,16 +15,13 @@ public data class AuthorizationCodeSessionAuthenticateRequest(
     /** The authorization code received from the redirect. */
     @SerialName("code")
     public val code: String,
-    /** The client secret of the application. May be omitted by public clients that authenticate through other means, such as a PKCE `code_verifier`. */
-    @SerialName("client_secret")
-    public val clientSecret: String? = null,
     /** The PKCE code verifier used to derive the code challenge passed to the authorization URL. */
     @SerialName("code_verifier")
     public val codeVerifier: String? = null,
     /** An invitation token to accept during authentication. */
     @SerialName("invitation_token")
     public val invitationToken: String? = null,
-    /** The IP address of the user's request. */
+    /** The IP address of the user's request. Required when Radar is in Decision mode. */
     @SerialName("ip_address")
     public val ipAddress: String? = null,
     /** A unique identifier for the device. */

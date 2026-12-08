@@ -25,31 +25,29 @@ public sealed class ProfileConnectionType(
 
     public data object Auth0Migration : ProfileConnectionType("Auth0Migration")
 
-    public data object Auth0SAML : ProfileConnectionType("Auth0SAML")
+    public data object Auth0Saml : ProfileConnectionType("Auth0SAML")
 
-    public data object AzureSAML : ProfileConnectionType("AzureSAML")
+    public data object AzureSaml : ProfileConnectionType("AzureSAML")
 
     public data object BitbucketOAuth : ProfileConnectionType("BitbucketOAuth")
 
-    public data object CasSAML : ProfileConnectionType("CasSAML")
+    public data object CasSaml : ProfileConnectionType("CasSAML")
 
-    public data object ClassLinkSAML : ProfileConnectionType("ClassLinkSAML")
+    public data object ClassLinkSaml : ProfileConnectionType("ClassLinkSAML")
 
     public data object CleverOidc : ProfileConnectionType("CleverOIDC")
 
-    public data object CloudflareSAML : ProfileConnectionType("CloudflareSAML")
+    public data object CloudflareSaml : ProfileConnectionType("CloudflareSAML")
 
-    public data object CyberArkSAML : ProfileConnectionType("CyberArkSAML")
+    public data object CyberArkSaml : ProfileConnectionType("CyberArkSAML")
 
-    public data object DiscordOAuth : ProfileConnectionType("DiscordOAuth")
-
-    public data object DuoSAML : ProfileConnectionType("DuoSAML")
+    public data object DuoSaml : ProfileConnectionType("DuoSAML")
 
     public data object EntraIdOidc : ProfileConnectionType("EntraIdOIDC")
 
     public data object GenericOidc : ProfileConnectionType("GenericOIDC")
 
-    public data object GenericSAML : ProfileConnectionType("GenericSAML")
+    public data object GenericSaml : ProfileConnectionType("GenericSAML")
 
     public data object GitHubOAuth : ProfileConnectionType("GitHubOAuth")
 
@@ -59,15 +57,15 @@ public sealed class ProfileConnectionType(
 
     public data object GoogleOidc : ProfileConnectionType("GoogleOIDC")
 
-    public data object GoogleSAML : ProfileConnectionType("GoogleSAML")
+    public data object GoogleSaml : ProfileConnectionType("GoogleSAML")
 
     public data object IntuitOAuth : ProfileConnectionType("IntuitOAuth")
 
-    public data object JumpCloudSAML : ProfileConnectionType("JumpCloudSAML")
+    public data object JumpCloudSaml : ProfileConnectionType("JumpCloudSAML")
 
-    public data object KeycloakSAML : ProfileConnectionType("KeycloakSAML")
+    public data object KeycloakSaml : ProfileConnectionType("KeycloakSAML")
 
-    public data object LastPassSAML : ProfileConnectionType("LastPassSAML")
+    public data object LastPassSaml : ProfileConnectionType("LastPassSAML")
 
     public data object LinkedInOAuth : ProfileConnectionType("LinkedInOAuth")
 
@@ -77,31 +75,31 @@ public sealed class ProfileConnectionType(
 
     public data object MicrosoftOAuth : ProfileConnectionType("MicrosoftOAuth")
 
-    public data object MiniOrangeSAML : ProfileConnectionType("MiniOrangeSAML")
+    public data object MiniOrangeSaml : ProfileConnectionType("MiniOrangeSAML")
 
-    public data object NetIqSAML : ProfileConnectionType("NetIqSAML")
+    public data object NetIqSaml : ProfileConnectionType("NetIqSAML")
 
     public data object OktaOidc : ProfileConnectionType("OktaOIDC")
 
-    public data object OktaSAML : ProfileConnectionType("OktaSAML")
+    public data object OktaSaml : ProfileConnectionType("OktaSAML")
 
-    public data object OneLoginSAML : ProfileConnectionType("OneLoginSAML")
+    public data object OneLoginSaml : ProfileConnectionType("OneLoginSAML")
 
-    public data object OracleSAML : ProfileConnectionType("OracleSAML")
+    public data object OracleSaml : ProfileConnectionType("OracleSAML")
 
-    public data object PingFederateSAML : ProfileConnectionType("PingFederateSAML")
+    public data object PingFederateSaml : ProfileConnectionType("PingFederateSAML")
 
-    public data object PingOneSAML : ProfileConnectionType("PingOneSAML")
+    public data object PingOneSaml : ProfileConnectionType("PingOneSAML")
 
-    public data object RipplingSAML : ProfileConnectionType("RipplingSAML")
+    public data object RipplingSaml : ProfileConnectionType("RipplingSAML")
 
-    public data object SalesforceSAML : ProfileConnectionType("SalesforceSAML")
+    public data object SalesforceSaml : ProfileConnectionType("SalesforceSAML")
 
-    public data object ShibbolethGenericSAML : ProfileConnectionType("ShibbolethGenericSAML")
+    public data object ShibbolethGenericSaml : ProfileConnectionType("ShibbolethGenericSAML")
 
-    public data object ShibbolethSAML : ProfileConnectionType("ShibbolethSAML")
+    public data object ShibbolethSaml : ProfileConnectionType("ShibbolethSAML")
 
-    public data object SimpleSAMLPhpSAML : ProfileConnectionType("SimpleSamlPhpSAML")
+    public data object SimpleSamlPhpSaml : ProfileConnectionType("SimpleSamlPhpSAML")
 
     public data object SalesforceOAuth : ProfileConnectionType("SalesforceOAuth")
 
@@ -113,7 +111,7 @@ public sealed class ProfileConnectionType(
 
     public data object VercelOAuth : ProfileConnectionType("VercelOAuth")
 
-    public data object VMwareSAML : ProfileConnectionType("VMwareSAML")
+    public data object VMwareSaml : ProfileConnectionType("VMwareSAML")
 
     public data object XeroOAuth : ProfileConnectionType("XeroOAuth")
 
@@ -130,51 +128,50 @@ public sealed class ProfileConnectionType(
                 AdpOidc,
                 AppleOAuth,
                 Auth0Migration,
-                Auth0SAML,
-                AzureSAML,
+                Auth0Saml,
+                AzureSaml,
                 BitbucketOAuth,
-                CasSAML,
-                ClassLinkSAML,
+                CasSaml,
+                ClassLinkSaml,
                 CleverOidc,
-                CloudflareSAML,
-                CyberArkSAML,
-                DiscordOAuth,
-                DuoSAML,
+                CloudflareSaml,
+                CyberArkSaml,
+                DuoSaml,
                 EntraIdOidc,
                 GenericOidc,
-                GenericSAML,
+                GenericSaml,
                 GitHubOAuth,
                 GitLabOAuth,
                 GoogleOAuth,
                 GoogleOidc,
-                GoogleSAML,
+                GoogleSaml,
                 IntuitOAuth,
-                JumpCloudSAML,
-                KeycloakSAML,
-                LastPassSAML,
+                JumpCloudSaml,
+                KeycloakSaml,
+                LastPassSaml,
                 LinkedInOAuth,
                 LoginGovOidc,
                 MagicLink,
                 MicrosoftOAuth,
-                MiniOrangeSAML,
-                NetIqSAML,
+                MiniOrangeSaml,
+                NetIqSaml,
                 OktaOidc,
-                OktaSAML,
-                OneLoginSAML,
-                OracleSAML,
-                PingFederateSAML,
-                PingOneSAML,
-                RipplingSAML,
-                SalesforceSAML,
-                ShibbolethGenericSAML,
-                ShibbolethSAML,
-                SimpleSAMLPhpSAML,
+                OktaSaml,
+                OneLoginSaml,
+                OracleSaml,
+                PingFederateSaml,
+                PingOneSaml,
+                RipplingSaml,
+                SalesforceSaml,
+                ShibbolethGenericSaml,
+                ShibbolethSaml,
+                SimpleSamlPhpSaml,
                 SalesforceOAuth,
                 SlackOAuth,
                 TestIdp,
                 VercelMarketplaceOAuth,
                 VercelOAuth,
-                VMwareSAML,
+                VMwareSaml,
                 XeroOAuth,
             )
 
@@ -186,51 +183,50 @@ public sealed class ProfileConnectionType(
                 "AdpOidc" -> AdpOidc
                 "AppleOAuth" -> AppleOAuth
                 "Auth0Migration" -> Auth0Migration
-                "Auth0SAML" -> Auth0SAML
-                "AzureSAML" -> AzureSAML
+                "Auth0SAML" -> Auth0Saml
+                "AzureSAML" -> AzureSaml
                 "BitbucketOAuth" -> BitbucketOAuth
-                "CasSAML" -> CasSAML
-                "ClassLinkSAML" -> ClassLinkSAML
+                "CasSAML" -> CasSaml
+                "ClassLinkSAML" -> ClassLinkSaml
                 "CleverOIDC" -> CleverOidc
-                "CloudflareSAML" -> CloudflareSAML
-                "CyberArkSAML" -> CyberArkSAML
-                "DiscordOAuth" -> DiscordOAuth
-                "DuoSAML" -> DuoSAML
+                "CloudflareSAML" -> CloudflareSaml
+                "CyberArkSAML" -> CyberArkSaml
+                "DuoSAML" -> DuoSaml
                 "EntraIdOIDC" -> EntraIdOidc
                 "GenericOIDC" -> GenericOidc
-                "GenericSAML" -> GenericSAML
+                "GenericSAML" -> GenericSaml
                 "GitHubOAuth" -> GitHubOAuth
                 "GitLabOAuth" -> GitLabOAuth
                 "GoogleOAuth" -> GoogleOAuth
                 "GoogleOIDC" -> GoogleOidc
-                "GoogleSAML" -> GoogleSAML
+                "GoogleSAML" -> GoogleSaml
                 "IntuitOAuth" -> IntuitOAuth
-                "JumpCloudSAML" -> JumpCloudSAML
-                "KeycloakSAML" -> KeycloakSAML
-                "LastPassSAML" -> LastPassSAML
+                "JumpCloudSAML" -> JumpCloudSaml
+                "KeycloakSAML" -> KeycloakSaml
+                "LastPassSAML" -> LastPassSaml
                 "LinkedInOAuth" -> LinkedInOAuth
                 "LoginGovOidc" -> LoginGovOidc
                 "MagicLink" -> MagicLink
                 "MicrosoftOAuth" -> MicrosoftOAuth
-                "MiniOrangeSAML" -> MiniOrangeSAML
-                "NetIqSAML" -> NetIqSAML
+                "MiniOrangeSAML" -> MiniOrangeSaml
+                "NetIqSAML" -> NetIqSaml
                 "OktaOIDC" -> OktaOidc
-                "OktaSAML" -> OktaSAML
-                "OneLoginSAML" -> OneLoginSAML
-                "OracleSAML" -> OracleSAML
-                "PingFederateSAML" -> PingFederateSAML
-                "PingOneSAML" -> PingOneSAML
-                "RipplingSAML" -> RipplingSAML
-                "SalesforceSAML" -> SalesforceSAML
-                "ShibbolethGenericSAML" -> ShibbolethGenericSAML
-                "ShibbolethSAML" -> ShibbolethSAML
-                "SimpleSamlPhpSAML" -> SimpleSAMLPhpSAML
+                "OktaSAML" -> OktaSaml
+                "OneLoginSAML" -> OneLoginSaml
+                "OracleSAML" -> OracleSaml
+                "PingFederateSAML" -> PingFederateSaml
+                "PingOneSAML" -> PingOneSaml
+                "RipplingSAML" -> RipplingSaml
+                "SalesforceSAML" -> SalesforceSaml
+                "ShibbolethGenericSAML" -> ShibbolethGenericSaml
+                "ShibbolethSAML" -> ShibbolethSaml
+                "SimpleSamlPhpSAML" -> SimpleSamlPhpSaml
                 "SalesforceOAuth" -> SalesforceOAuth
                 "SlackOAuth" -> SlackOAuth
                 "TestIdp" -> TestIdp
                 "VercelMarketplaceOAuth" -> VercelMarketplaceOAuth
                 "VercelOAuth" -> VercelOAuth
-                "VMwareSAML" -> VMwareSAML
+                "VMwareSAML" -> VMwareSaml
                 "XeroOAuth" -> XeroOAuth
                 else -> Unknown(rawValue)
             }

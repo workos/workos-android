@@ -15,9 +15,6 @@ public data class RefreshTokenSessionAuthenticateRequest(
     /** The refresh token to exchange for new tokens. */
     @SerialName("refresh_token")
     public val refreshToken: String,
-    /** The client secret of the application. May be omitted by public clients that authenticate through other means, such as a PKCE `code_verifier`. */
-    @SerialName("client_secret")
-    public val clientSecret: String? = null,
     /** The ID of the organization to scope the session to. */
     @SerialName("organization_id")
     public val organizationId: String? = null,
