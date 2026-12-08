@@ -15,7 +15,7 @@ import com.workos.android.internal.Transport
  *
  * ```kotlin
  * val client = WorkOSClient(clientId = "client_...")
- * val device = client.userManagement.createDevice(clientId = client.configuration.clientId)
+ * val device = client.userManagement.createDevice(clientId = "client_...")
  * ```
  */
 public class WorkOSClient(

@@ -95,8 +95,10 @@ public class PublicClient private constructor(
     /**
      * Exchange an authorization code plus its PKCE verifier for tokens.
      *
-     * The body is built here, not by the generated `authenticateWithCode`: that one
-     * always sends `client_secret`, and the API rejects an empty one with a 422.
+     * The body is built here, not by the generated `authenticateWithCode`, so the
+     * wire shape of the public client stays under the control of this file. The
+     * generated method sends no `client_secret` either: the public-client
+     * generation removes that field.
      *
      * A code is single use, and the API does not replay it. If the response to a
      * successful exchange is lost, the retry gets `invalid_grant`. Start the
