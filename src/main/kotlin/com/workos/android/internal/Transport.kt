@@ -162,7 +162,6 @@ public class Transport(
                 .Builder()
                 .url(buildUrl(path, query, options?.baseUrl))
                 .method(method, requestBody)
-                .header("Authorization", "Bearer " + configuration.apiKey)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", USER_AGENT)
                 .tag(SendState::class.java, sendState)

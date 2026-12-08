@@ -232,6 +232,24 @@ class SessionManagerTest {
         }
 
     @Test
+    fun `accessToken treats a token whose exp claim is not a number as expired`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val store = InMemorySessionStore()
+                // `exp` is an object: a safe read must count it as expired, not throw.
+                store.saveTokens(tokens(accessToken = jwt(rawExp = """{"at":${now + 3600}}""")))
+                val fresh = jwt(exp = now + 3600)
+                server.enqueue(MockResponse().setResponseCode(200).setBody(authenticateResponse(fresh, "refresh_new")))
+
+                assertEquals(fresh, manager(clientFor(server), store).accessToken())
+
+                assertEquals(1, server.requestCount)
+            }
+        }
+
+    @Test
     fun `concurrent accessToken calls share one refresh`() =
         runTest {
             val server = MockWebServer()
@@ -825,17 +843,23 @@ private class RecordingStore(
 }
 
 /**
- * An unsigned-but-well-formed JWT: nimbus parses the three parts and exposes the
- * claims without verifying the signature, which is all the manager reads.
+ * An unsigned-but-well-formed JWT: the manager decodes the payload segment and
+ * reads the claims without verifying the signature, which is all it needs.
  */
 private fun jwt(
     exp: Long,
+    orgId: String? = null,
+): String = jwt(rawExp = exp.toString(), orgId = orgId)
+
+/** A token whose `exp` claim is the given JSON text, valid or not. */
+private fun jwt(
+    rawExp: String,
     orgId: String? = null,
 ): String {
     val encoder = Base64.getUrlEncoder().withoutPadding()
     val header = encoder.encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
     val org = if (orgId == null) "" else ""","org_id":"$orgId""""
-    val payload = encoder.encodeToString("""{"sub":"user_123","sid":"session_123","exp":$exp$org}""".toByteArray())
+    val payload = encoder.encodeToString("""{"sub":"user_123","sid":"session_123","exp":$rawExp$org}""".toByteArray())
     val signature = encoder.encodeToString("signature".toByteArray())
     return "$header.$payload.$signature"
 }

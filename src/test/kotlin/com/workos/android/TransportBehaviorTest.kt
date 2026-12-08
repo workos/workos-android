@@ -39,7 +39,7 @@ class TransportBehaviorTest {
         okHttpClient: OkHttpClient? = null,
     ) = WorkOSClient(
         Configuration(
-            apiKey = "sk_test_123",
+            clientId = "client_123",
             baseUrl = server.url("/").toString().trimEnd('/'),
             timeoutSeconds = timeoutSeconds,
             maxRetries = maxRetries,
@@ -48,33 +48,53 @@ class TransportBehaviorTest {
     )
 
     /**
-     * A COMPLETE Organization payload. The generated model declares seven non-null
-     * fields, so a partial fixture fails decoding with MissingFieldException — which
-     * is correct strictness (`sdk-runtime-contract.md` §5: missing required fields
-     * should fail loudly), not something to work around.
+     * A COMPLETE Profile payload for the GET calls. The generated model declares
+     * seven non-null fields, so a partial fixture fails decoding with
+     * MissingFieldException — which is correct strictness
+     * (`sdk-runtime-contract.md` §5: missing required fields should fail loudly),
+     * not something to work around.
      */
-    private val orgJson =
+    private val profileJson =
         """
-        {"object":"organization","id":"org_1","name":"Acme","domains":[],"metadata":{},
-         "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}
+        {"object":"profile","id":"prof_1","connection_id":"conn_1","connection_type":"OktaSAML",
+         "idp_id":"idp_1","email":"todd@example.com","raw_attributes":{}}
         """.trimIndent().replace("\n", "").replace(" ", "")
 
+    /** A COMPLETE DeviceAuthorizationResponse payload for the POST calls. */
+    private val deviceJson =
+        """
+        {"device_code":"dev_1","user_code":"ABCD-EFGH","verification_uri":"https://example.com/device",
+         "expires_in":300}
+        """.trimIndent().replace("\n", "").replace(" ", "")
+
+    /** A public client holds no API key, so the transport sends no Authorization header of its own. */
     @Test
-    fun `sends the api key as a bearer token`() =
+    fun `sends no Authorization header by default`() =
         runTest {
-            val (c, server) = testClient(responding = """{"data":[],"list_metadata":{}}""")
+            val (c, server) = testClient(responding = profileJson)
 
-            c.organizations.list()
+            c.sso.getProfile()
 
-            assertEquals("Bearer sk_test_123", server.awaitRequest().headerValue("Authorization"))
+            assertNull(server.awaitRequest().headerValue("Authorization"))
+        }
+
+    /** The user's access token travels per request, which is how `sso.getProfile` is called. */
+    @Test
+    fun `a per-request Authorization header reaches the wire`() =
+        runTest {
+            val (c, server) = testClient(responding = profileJson)
+
+            c.sso.getProfile(requestOptions = RequestOptions(headers = mapOf("Authorization" to "Bearer access_123")))
+
+            assertEquals("Bearer access_123", server.awaitRequest().headerValue("Authorization"))
         }
 
     @Test
     fun `sends a WorkOS Android user agent ending in the version`() =
         runTest {
-            val (c, server) = testClient(responding = """{"data":[],"list_metadata":{}}""")
+            val (c, server) = testClient(responding = profileJson)
 
-            c.organizations.list()
+            c.sso.getProfile()
 
             val userAgent = server.awaitRequest().headerValue("User-Agent")
             assertNotNull(userAgent)
@@ -88,9 +108,9 @@ class TransportBehaviorTest {
             val server = MockWebServer()
             server.start()
             server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"boom"}"""))
-            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
 
-            client(server, maxRetries = 3).organizations.list()
+            client(server, maxRetries = 3).sso.getProfile()
 
             assertEquals(2, server.requestCount)
         }
@@ -103,9 +123,9 @@ class TransportBehaviorTest {
             server.enqueue(
                 MockResponse().setResponseCode(429).addHeader("Retry-After", "0").setBody("""{"message":"slow"}"""),
             )
-            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
 
-            client(server, maxRetries = 2).organizations.list()
+            client(server, maxRetries = 2).sso.getProfile()
 
             assertEquals(2, server.requestCount)
         }
@@ -117,7 +137,7 @@ class TransportBehaviorTest {
             server.start()
             repeat(3) { server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"boom"}""")) }
 
-            val error = runCatching { client(server, maxRetries = 2).organizations.list() }.exceptionOrNull()
+            val error = runCatching { client(server, maxRetries = 2).sso.getProfile() }.exceptionOrNull()
 
             assertTrue(error is ServerException, "expected ServerException, got $error")
             assertEquals(3, server.requestCount) // 1 initial + 2 retries
@@ -130,7 +150,7 @@ class TransportBehaviorTest {
             server.start()
             server.enqueue(MockResponse().setResponseCode(400).setBody("""{"message":"bad"}"""))
 
-            runCatching { client(server, maxRetries = 3).organizations.list() }
+            runCatching { client(server, maxRetries = 3).sso.getProfile() }
 
             assertEquals(1, server.requestCount)
         }
@@ -141,9 +161,9 @@ class TransportBehaviorTest {
             val server = MockWebServer()
             server.start()
             server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"boom"}"""))
-            server.enqueue(MockResponse().setResponseCode(200).setBody(orgJson))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(deviceJson))
 
-            runCatching { client(server, maxRetries = 1).organizations.create(name = "Acme") }
+            runCatching { client(server, maxRetries = 1).userManagement.createDevice(clientId = "client_123") }
 
             val first = server.awaitRequest().headerValue("Idempotency-Key")
             val second = server.awaitRequest().headerValue("Idempotency-Key")
@@ -155,9 +175,9 @@ class TransportBehaviorTest {
     @Test
     fun `does not add an idempotency key when retries are disabled`() =
         runTest {
-            val (c, server) = testClient(responding = orgJson)
+            val (c, server) = testClient(responding = deviceJson)
 
-            c.organizations.create(name = "Acme")
+            c.userManagement.createDevice(clientId = "client_123")
 
             assertNull(server.awaitRequest().headerValue("Idempotency-Key"))
         }
@@ -165,9 +185,9 @@ class TransportBehaviorTest {
     @Test
     fun `caller-supplied idempotency key wins`() =
         runTest {
-            val (c, server) = testClient(responding = orgJson)
+            val (c, server) = testClient(responding = deviceJson)
 
-            c.organizations.create(name = "Acme", requestOptions = RequestOptions(idempotencyKey = "key_abc"))
+            c.userManagement.createDevice(clientId = "client_123", requestOptions = RequestOptions(idempotencyKey = "key_abc"))
 
             assertEquals("key_abc", server.awaitRequest().headerValue("Idempotency-Key"))
         }
@@ -177,10 +197,10 @@ class TransportBehaviorTest {
         runTest {
             val other = MockWebServer()
             other.start()
-            other.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+            other.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
             val (c, primary) = testClient()
 
-            c.organizations.list(
+            c.sso.getProfile(
                 requestOptions = RequestOptions(baseUrl = other.url("/").toString().trimEnd('/')),
             )
 
@@ -204,7 +224,7 @@ class TransportBehaviorTest {
                 )
             for ((status, expected) in cases) {
                 val (c, _) = testClientWithStatus(status, """{"message":"nope","code":"some_code"}""")
-                val error = runCatching { c.organizations.list() }.exceptionOrNull()
+                val error = runCatching { c.sso.getProfile() }.exceptionOrNull()
                 assertEquals(expected, error!!::class, "status $status mapped to the wrong type")
                 assertEquals(status, (error as WorkOSException).statusCode)
                 assertEquals("nope", error.message)
@@ -218,11 +238,11 @@ class TransportBehaviorTest {
             val server = MockWebServer()
             server.start()
             repeat(2) { server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"boom"}""")) }
-            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
 
             // The client disables retries entirely; only the per-request override can
             // re-enable them, so a successful call here proves the override is read.
-            client(server, maxRetries = 0).organizations.list(requestOptions = RequestOptions(maxRetries = 2))
+            client(server, maxRetries = 0).sso.getProfile(requestOptions = RequestOptions(maxRetries = 2))
 
             assertEquals(3, server.requestCount) // 1 initial + 2 retries
         }
@@ -236,13 +256,13 @@ class TransportBehaviorTest {
             server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
-                    .setBody("""{"data":[],"list_metadata":{}}""")
+                    .setBody(profileJson)
                     .setBodyDelay(5, TimeUnit.SECONDS),
             )
 
             val error =
                 runCatching {
-                    client(server, maxRetries = 0).organizations.list(
+                    client(server, maxRetries = 0).sso.getProfile(
                         requestOptions = RequestOptions(timeoutSeconds = 1, maxRetries = 0),
                     )
                 }.exceptionOrNull()
@@ -266,11 +286,11 @@ class TransportBehaviorTest {
                 server.enqueue(
                     MockResponse()
                         .setResponseCode(200)
-                        .setBody("""{"data":[],"list_metadata":{}}""")
+                        .setBody(profileJson)
                         .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
                 )
 
-                val error = runCatching { client(server, maxRetries = 0).organizations.list() }.exceptionOrNull()
+                val error = runCatching { client(server, maxRetries = 0).sso.getProfile() }.exceptionOrNull()
 
                 assertTrue(error is NetworkException, "expected NetworkException, got $error")
             }
@@ -286,12 +306,12 @@ class TransportBehaviorTest {
                 server.enqueue(
                     MockResponse()
                         .setResponseCode(200)
-                        .setBody("""{"data":[],"list_metadata":{}}""")
+                        .setBody(profileJson)
                         .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
                 )
-                server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+                server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
 
-                client(server, maxRetries = 1).organizations.list()
+                client(server, maxRetries = 1).sso.getProfile()
 
                 assertEquals(2, server.requestCount)
             }
@@ -313,10 +333,10 @@ class TransportBehaviorTest {
         runTest {
             val c =
                 WorkOSClient(
-                    Configuration(apiKey = "sk_test_123", baseUrl = closedPortUrl(), maxRetries = 2),
+                    Configuration(clientId = "client_123", baseUrl = closedPortUrl(), maxRetries = 2),
                 )
 
-            val error = runCatching { c.organizations.list() }.exceptionOrNull()
+            val error = runCatching { c.sso.getProfile() }.exceptionOrNull()
 
             // The subclass must still match an existing `catch (e: NetworkException)`.
             assertTrue(error is NetworkException, "expected a NetworkException, got $error")
@@ -339,7 +359,7 @@ class TransportBehaviorTest {
 
                 val error =
                     runCatching {
-                        client(server, maxRetries = 0).organizations.list(
+                        client(server, maxRetries = 0).sso.getProfile(
                             requestOptions = RequestOptions(timeoutSeconds = 1, maxRetries = 1),
                         )
                     }.exceptionOrNull()
@@ -374,7 +394,7 @@ class TransportBehaviorTest {
                         server.shutdown()
                     }
 
-                val error = runCatching { c.organizations.list() }.exceptionOrNull()
+                val error = runCatching { c.sso.getProfile() }.exceptionOrNull()
 
                 stopper.join(TimeUnit.SECONDS.toMillis(10))
                 assertFalse(stopper.isAlive, "the server stopper did not finish in time")
@@ -401,7 +421,7 @@ class TransportBehaviorTest {
                     runCatching {
                         client(server, maxRetries = 2).transport.execute(
                             method = "POST",
-                            path = "organizations",
+                            path = "user_management/authorize/device",
                             query = emptyList(),
                             body = null,
                             retryOnUnknownOutcome = false,
@@ -432,7 +452,7 @@ class TransportBehaviorTest {
                 )
             server.use {
                 val error =
-                    runCatching { client.organizations.get("org_missing") }.exceptionOrNull()
+                    runCatching { client.sso.getProfile() }.exceptionOrNull()
 
                 val workosError = error as? WorkOSException
                 assertNotNull(workosError, "expected a WorkOSException, got $error")
@@ -449,7 +469,7 @@ class TransportBehaviorTest {
             val (client, server) =
                 testClientWithStatus(404, """{"message":"not found","request_id":"req_from_body"}""")
             server.use {
-                val error = runCatching { client.organizations.get("org_missing") }.exceptionOrNull()
+                val error = runCatching { client.sso.getProfile() }.exceptionOrNull()
                 assertEquals("req_from_body", (error as? WorkOSException)?.requestId)
             }
         }
@@ -460,7 +480,7 @@ class TransportBehaviorTest {
         runTest {
             val (client, server) = testClientWithStatus(404, """{"message":"not found"}""")
             server.use {
-                val error = runCatching { client.organizations.get("org_missing") }.exceptionOrNull()
+                val error = runCatching { client.sso.getProfile() }.exceptionOrNull()
                 assertNull((error as? WorkOSException)?.requestId)
             }
         }
@@ -478,7 +498,7 @@ class TransportBehaviorTest {
             val server = MockWebServer()
             server.start()
             server.use {
-                server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+                server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
                 val appClient =
                     OkHttpClient
                         .Builder()
@@ -492,7 +512,7 @@ class TransportBehaviorTest {
                             )
                         }.build()
 
-                client(server, okHttpClient = appClient).organizations.list()
+                client(server, okHttpClient = appClient).sso.getProfile()
 
                 assertEquals("trace_123", server.awaitRequest().headerValue("X-App-Trace"))
             }
@@ -509,7 +529,7 @@ class TransportBehaviorTest {
             val proxy = MockWebServer()
             proxy.start()
             proxy.use {
-                proxy.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[],"list_metadata":{}}"""))
+                proxy.enqueue(MockResponse().setResponseCode(200).setBody(profileJson))
                 val appClient =
                     OkHttpClient
                         .Builder()
@@ -518,16 +538,16 @@ class TransportBehaviorTest {
                 val c =
                     WorkOSClient(
                         Configuration(
-                            apiKey = "sk_test_123",
+                            clientId = "client_123",
                             baseUrl = "http://api.example.invalid",
                             maxRetries = 0,
                             okHttpClient = appClient,
                         ),
                     )
 
-                c.organizations.list()
+                c.sso.getProfile()
 
-                assertEquals("GET http://api.example.invalid/organizations HTTP/1.1", proxy.awaitRequest().requestLine)
+                assertEquals("GET http://api.example.invalid/sso/profile HTTP/1.1", proxy.awaitRequest().requestLine)
             }
         }
 
@@ -545,14 +565,14 @@ class TransportBehaviorTest {
                 server.enqueue(
                     MockResponse()
                         .setResponseCode(200)
-                        .setBody("""{"data":[],"list_metadata":{}}""")
+                        .setBody(profileJson)
                         .setBodyDelay(5, TimeUnit.SECONDS),
                 )
                 val appClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
 
                 val error =
                     runCatching {
-                        client(server, maxRetries = 0, timeoutSeconds = 1, okHttpClient = appClient).organizations.list()
+                        client(server, maxRetries = 0, timeoutSeconds = 1, okHttpClient = appClient).sso.getProfile()
                     }.exceptionOrNull()
 
                 assertTrue(error is NetworkException, "expected NetworkException, got $error")

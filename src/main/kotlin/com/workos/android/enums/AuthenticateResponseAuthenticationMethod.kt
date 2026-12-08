@@ -15,7 +15,7 @@ import kotlinx.serialization.encoding.Encoder
 public sealed class AuthenticateResponseAuthenticationMethod(
     public val rawValue: String,
 ) {
-    public data object SSO : AuthenticateResponseAuthenticationMethod("SSO")
+    public data object Sso : AuthenticateResponseAuthenticationMethod("SSO")
 
     public data object Password : AuthenticateResponseAuthenticationMethod("Password")
 
@@ -26,8 +26,6 @@ public sealed class AuthenticateResponseAuthenticationMethod(
     public data object BitbucketOAuth : AuthenticateResponseAuthenticationMethod("BitbucketOAuth")
 
     public data object CrossAppAuth : AuthenticateResponseAuthenticationMethod("CrossAppAuth")
-
-    public data object DiscordOAuth : AuthenticateResponseAuthenticationMethod("DiscordOAuth")
 
     public data object ExternalAuth : AuthenticateResponseAuthenticationMethod("ExternalAuth")
 
@@ -67,13 +65,12 @@ public sealed class AuthenticateResponseAuthenticationMethod(
     public companion object {
         public val allKnownValues: List<AuthenticateResponseAuthenticationMethod> =
             listOf(
-                SSO,
+                Sso,
                 Password,
                 Passkey,
                 AppleOAuth,
                 BitbucketOAuth,
                 CrossAppAuth,
-                DiscordOAuth,
                 ExternalAuth,
                 GitHubOAuth,
                 GitLabOAuth,
@@ -94,13 +91,12 @@ public sealed class AuthenticateResponseAuthenticationMethod(
         /** Parse a wire value, mapping anything unrecognized to [Unknown]. */
         public fun fromRawValue(rawValue: String): AuthenticateResponseAuthenticationMethod =
             when (rawValue) {
-                "SSO" -> SSO
+                "SSO" -> Sso
                 "Password" -> Password
                 "Passkey" -> Passkey
                 "AppleOAuth" -> AppleOAuth
                 "BitbucketOAuth" -> BitbucketOAuth
                 "CrossAppAuth" -> CrossAppAuth
-                "DiscordOAuth" -> DiscordOAuth
                 "ExternalAuth" -> ExternalAuth
                 "GitHubOAuth" -> GitHubOAuth
                 "GitLabOAuth" -> GitLabOAuth

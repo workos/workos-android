@@ -2,8 +2,8 @@
 package com.workos.android.helpers
 
 import com.workos.android.WorkOSClient
-import com.workos.android.enums.SSOProvider
-import com.workos.android.resources.SSO
+import com.workos.android.enums.SsoProvider
+import com.workos.android.resources.Sso
 import com.workos.android.sso
 import java.net.URLEncoder
 
@@ -15,7 +15,7 @@ import java.net.URLEncoder
  * `GET /sso/authorize` does accept `code_challenge` and `code_challenge_method`,
  * and enforces `S256` — but both are annotated `@ApiHideProperty()` in the API's
  * `AuthorizationQueryDto`, so they never reach the published OpenAPI document and
- * the generated [SSO.getAuthorizationUrl] therefore has no parameter for them.
+ * the generated [Sso.getAuthorizationUrl] therefore has no parameter for them.
  * Every other WorkOS SDK solves this the same way, with a hand-written helper that
  * appends the two hidden parameters (`workos-ios` `SSOHelpers.swift`,
  * `workos-kotlin` `SSOAuthUrls.kt`, `workos-go` `sso_helpers.go`, and the python,
@@ -53,11 +53,11 @@ import java.net.URLEncoder
  * @param pkce Verifier/challenge generator; inject a fixture in tests.
  * @param state CSRF state echoed back on the redirect. Defaults to a random value.
  */
-public fun SSO.getAuthorizationUrlWithPkce(
+public fun Sso.getAuthorizationUrlWithPkce(
     redirectUri: String,
     pkce: Pkce = Pkce(),
     state: String = UrlSafeRandom.token(24),
-    provider: SSOProvider? = null,
+    provider: SsoProvider? = null,
     connection: String? = null,
     organization: String? = null,
     domainHint: String? = null,
