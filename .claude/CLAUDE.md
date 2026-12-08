@@ -13,6 +13,11 @@ Hand-maintained set: `WorkOSClient.kt`, `Configuration.kt`, `RequestOptions.kt`,
 
 Checks: `./script/ci` (ktlint + tests).
 
+The SDK is a public client. Regenerate with `oagen generate --lang android
+--public-client` from a checkout of `workos/openapi-spec`; `.oagen-manifest.json`
+records the mode and a full generation refuses to overwrite it. `Configuration`
+has no API key and the transport sends no `Authorization` header.
+
 `gradle.properties` is committed here and its heap settings are load-bearing — the
 compiler OOMs without them. See the comment in that file.
 

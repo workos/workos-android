@@ -3,6 +3,12 @@
 The WorkOS Android SDK provides access to AuthKit from Kotlin applications. Use
 `PublicClient` to sign users in with PKCE using only your application's client ID.
 
+The SDK is a public client. It contains only the operations the WorkOS API
+accepts without an API key: the authorization URLs, the PKCE code exchange, the
+refresh-token exchange, the device-code flow, the JWKS, and the SSO profile. It
+sends no `Authorization` header of its own. Server-side calls belong in a server
+SDK, for example [workos-kotlin](https://github.com/workos/workos-kotlin).
+
 > **Never include a WorkOS API key or client secret in an Android app.** Anything
 > shipped in an APK is extractable. API keys belong only in trusted server
 > environments.
@@ -189,6 +195,25 @@ val workos = PublicClient.create(
     okHttpClient = yourClient,
 )
 ```
+
+## Upgrading from the full-surface SDK
+
+Versions before this one generated the full WorkOS API. This version generates
+the public-client surface only.
+
+- The resources that need an API key are removed: organizations, directory sync,
+  audit logs, and the rest of the server API. Call them from your backend with
+  `workos-kotlin`.
+- The server-side helpers are removed: `Session`, `Iron`, `Actions`,
+  `WebhookVerification`, `Passwordless`, and `VaultCrypto`. They need an API key
+  or a cookie password that an app cannot hold. `workos-kotlin` has them.
+- `Configuration` no longer takes `apiKey`. Its first parameter is `clientId`.
+  `WorkOSClient(apiKey = ...)` is replaced by `WorkOSClient(clientId = ...)`.
+  `PublicClient.create(clientId = ...)` is unchanged.
+- `POST /sso/token` is not available: the API reads an API key from
+  `client_secret` on that endpoint. Use AuthKit with PKCE for a complete flow.
+- The SDK no longer depends on `nimbus-jose-jwt`.
+- `SSO` is renamed `Sso` and `SSOProvider` is renamed `SsoProvider`.
 
 ## Next steps
 
