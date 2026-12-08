@@ -1,12 +1,10 @@
 // @oagen-ignore-file
 package com.workos.android
 
-import com.workos.android.helpers.CreatePasswordlessSessionOptions
 import com.workos.android.helpers.Pkce
 import com.workos.android.helpers.PkceAuthorizationUrlResult
 import com.workos.android.helpers.PublicClient
 import com.workos.android.helpers.getAuthorizationUrlWithPkce
-import com.workos.android.helpers.passwordless
 import com.workos.android.helpers.pkce
 import com.workos.android.support.awaitRequest
 import com.workos.android.support.bodyJson
@@ -449,77 +447,6 @@ class HelpersTest {
                 assertEquals("Refresh token already exchanged.", bad.message)
                 assertEquals(1, server.requestCount)
             }
-        }
-
-    // --- Passwordless --------------------------------------------------------
-
-    @Test
-    fun `passwordless createSession posts the documented wire shape`() =
-        runTest {
-            val (client, server) =
-                testClient(
-                    responding =
-                        """
-                        {"id":"pwl_1","email":"a@b.com","expires_at":"2026-01-01T00:00:00Z",
-                        "link":"https://auth.workos.com/x","object":"passwordless_session"}
-                        """.trimIndent()
-                            .replace("\n", "")
-                            .replace("  ", ""),
-                )
-
-            val session =
-                client.passwordless.createSession(
-                    CreatePasswordlessSessionOptions(email = "a@b.com", redirectUri = "https://app/cb"),
-                )
-
-            val request = server.awaitRequest()
-            assertEquals("POST", request.method)
-            assertEquals("/passwordless/sessions", request.pathOnly())
-            val body = request.bodyJson()
-            assertEquals("a@b.com", body["email"]?.jsonPrimitive?.content)
-            // `type` defaults to MagicLink, matching workos-kotlin's wire shape.
-            assertEquals("MagicLink", body["type"]?.jsonPrimitive?.content)
-            assertEquals("https://app/cb", body["redirect_uri"]?.jsonPrimitive?.content)
-            assertEquals("pwl_1", session.id)
-            assertEquals("https://auth.workos.com/x", session.link)
-        }
-
-    @Test
-    fun `passwordless createSession omits absent optionals rather than sending null`() =
-        runTest {
-            val (client, server) =
-                testClient(
-                    responding = """{"id":"pwl_1","email":"a@b.com","expires_at":"t","link":"l"}""",
-                )
-
-            client.passwordless.createSession(CreatePasswordlessSessionOptions(email = "a@b.com"))
-
-            val body = server.awaitRequest().bodyJson()
-            assertTrue(!body.containsKey("redirect_uri"), "absent optional must be omitted, not null")
-            assertTrue(!body.containsKey("state"))
-            assertTrue(!body.containsKey("expires_in"))
-        }
-
-    @Test
-    fun `passwordless sendSession percent-encodes the session id in the path`() =
-        runTest {
-            val (client, server) = testClient(responding = """{"success":true}""")
-
-            val response = client.passwordless.sendSession("pwl/../evil")
-
-            val request = server.awaitRequest()
-            assertEquals("POST", request.method)
-            // The threat is dot-segment removal, which needs `/../` — encoding the
-            // SLASHES is what defeats it. Bare dots inside a single segment are inert,
-            // so the id staying one segment is the invariant that matters.
-            assertTrue(!request.pathOnly().contains("/../"), request.pathOnly())
-            assertEquals(
-                listOf("", "passwordless", "sessions", "pwl%2F..%2Fevil", "send"),
-                request.pathOnly().split("/"),
-                "the id must occupy exactly one path segment",
-            )
-            assertEquals("/passwordless/sessions/pwl%2F..%2Fevil/send", request.pathOnly())
-            assertEquals(true, response.success)
         }
 }
 

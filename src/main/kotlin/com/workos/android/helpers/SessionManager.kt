@@ -1,8 +1,6 @@
 // @oagen-ignore-file
 package com.workos.android.helpers
 
-import com.nimbusds.jwt.JWTClaimsSet
-import com.nimbusds.jwt.SignedJWT
 import com.workos.android.NetworkException
 import com.workos.android.WorkOSException
 import com.workos.android.internal.workosJson
@@ -19,6 +17,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.util.Base64
 
 /**
  * Where a [SessionManager] keeps the session between launches.
@@ -384,12 +387,14 @@ public class SessionManager(
     }
 
     private fun isExpired(accessToken: String): Boolean {
-        val expiresAt = claims(accessToken)?.expirationTime?.time?.div(MILLIS_PER_SECOND) ?: return true
+        val expiresAt = claims(accessToken)?.get(EXPIRATION_CLAIM)?.jsonPrimitive?.longOrNull ?: return true
         return expiresAt <= now() + refreshLeewaySeconds
     }
 
     private fun organizationId(accessToken: String): String? =
-        claims(accessToken)?.let { runCatching { it.getStringClaim(ORGANIZATION_CLAIM) }.getOrNull() }
+        claims(accessToken)?.get(ORGANIZATION_CLAIM)?.let { claim ->
+            runCatching { claim.jsonPrimitive.content }.getOrNull()
+        }
 
     /** What a refresh was started from: the tokens it sends and the generation it must still see. */
     private class Snapshot(
@@ -404,10 +409,23 @@ public class SessionManager(
         const val MAX_ACCESS_TOKEN_ATTEMPTS = 2
         const val MILLIS_PER_SECOND = 1000L
         const val INVALID_GRANT = "invalid_grant"
+        const val EXPIRATION_CLAIM = "exp"
         const val ORGANIZATION_CLAIM = "org_id"
+        const val JWT_PARTS = 3
 
-        /** The claims of a token, read without verification; `null` when it does not parse. */
-        fun claims(token: String): JWTClaimsSet? = runCatching { SignedJWT.parse(token).jwtClaimsSet }.getOrNull()
+        /**
+         * The claims of a token, read without verification; `null` when it does not
+         * parse. The payload is the second base64url segment of a JWS compact
+         * serialization (RFC 7515 §3.1). The manager reads `exp` and `org_id` from
+         * it to decide when to refresh; the API verifies the token.
+         */
+        fun claims(token: String): JsonObject? =
+            runCatching {
+                val parts = token.split('.')
+                require(parts.size == JWT_PARTS)
+                val payload = Base64.getUrlDecoder().decode(parts[1])
+                workosJson.parseToJsonElement(payload.toString(Charsets.UTF_8)).jsonObject
+            }.getOrNull()
 
         fun decode(serialized: String): SessionTokens? =
             runCatching { workosJson.decodeFromString(SessionTokens.serializer(), serialized) }.getOrNull()

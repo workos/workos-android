@@ -825,8 +825,8 @@ private class RecordingStore(
 }
 
 /**
- * An unsigned-but-well-formed JWT: nimbus parses the three parts and exposes the
- * claims without verifying the signature, which is all the manager reads.
+ * An unsigned-but-well-formed JWT: the manager decodes the payload segment and
+ * reads the claims without verifying the signature, which is all it needs.
  */
 private fun jwt(
     exp: Long,
