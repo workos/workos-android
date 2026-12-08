@@ -9,18 +9,25 @@ import okhttp3.OkHttpClient
  * There is deliberately no global or module-level mutable auth state: every value
  * the runtime needs is read off the client instance
  * (`docs/lang-gen/sdk-runtime-contract.md` §1).
+ *
+ * There is no API key. This SDK is a public client: an APK is extractable, so an
+ * app cannot hold a secret. The transport sends no `Authorization` header of its
+ * own. A call that needs the user's access token, such as `sso.getProfile`,
+ * carries it in [RequestOptions.headers].
  */
 public data class Configuration(
-    /** API key. Sent as `Authorization: Bearer <apiKey>`. */
-    public val apiKey: String,
+    /**
+     * AuthKit / SSO client ID, used by the URL builders, the PKCE flows, and the
+     * token exchanges. Every flow needs it; the type is nullable because the
+     * generated URL builders read it as optional.
+     */
+    public val clientId: String?,
     /** API base URL. */
     public val baseUrl: String = DEFAULT_BASE_URL,
     /** Default per-request timeout. */
     public val timeoutSeconds: Long = 60,
     /** Maximum retry attempts for retryable failures. 0 disables retries. */
     public val maxRetries: Int = 3,
-    /** AuthKit / SSO client ID, used by the URL builders and PKCE flows. */
-    public val clientId: String? = null,
     /**
      * An app-supplied OkHttp client to derive the SDK's HTTP client from.
      *

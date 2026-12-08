@@ -21,15 +21,11 @@ import okhttp3.OkHttpClient
  * H19 — a client locked to the PKCE / public-client surface.
  *
  * This is the shape an Android app should use. A mobile binary cannot hold a
- * WorkOS API key: anything shipped in the APK is extractable, so the full
- * service API must not be reachable from a distributed app at all. This factory
- * builds a client with an **empty** API key and exposes only the operations that
- * are safe without a client secret — authorization-URL building, PKCE code
- * exchange, refresh-token exchange, and the PKCE helper itself.
- *
- * The empty key is deliberate: if a caller reaches past this facade into the full
- * generated surface, the server rejects the request rather than the mistake going
- * unnoticed in development.
+ * WorkOS API key: anything shipped in the APK is extractable. The SDK holds no
+ * API key and sends no `Authorization` header of its own. This factory exposes
+ * the operations that are safe without a client secret — authorization-URL
+ * building, PKCE code exchange, refresh-token exchange, and the PKCE helper
+ * itself.
  *
  * ```kotlin
  * val public = PublicClient.create(clientId = "client_123")
@@ -183,11 +179,10 @@ public class PublicClient private constructor(
         ): PublicClient =
             create(
                 Configuration(
-                    apiKey = "",
+                    clientId = clientId,
                     baseUrl = baseUrl,
                     timeoutSeconds = timeoutSeconds,
                     maxRetries = maxRetries,
-                    clientId = clientId,
                     okHttpClient = okHttpClient,
                 ),
             )
@@ -195,18 +190,10 @@ public class PublicClient private constructor(
         /**
          * Build a public client from a full [configuration].
          *
-         * A public client must never carry an API key: an APK is extractable, so a
-         * key compiled into the app is a leaked key. The configuration must therefore
-         * have an empty [Configuration.apiKey] and a non-null [Configuration.clientId].
-         *
-         * @throws IllegalArgumentException when [Configuration.apiKey] is not empty or
-         *   [Configuration.clientId] is null.
+         * @throws IllegalArgumentException when [Configuration.clientId] is null or blank.
          */
         public fun create(configuration: Configuration): PublicClient {
-            require(configuration.apiKey.isEmpty()) {
-                "PublicClient must not carry an API key: an APK is extractable, so keep API keys on the server"
-            }
-            requireNotNull(configuration.clientId) { "PublicClient requires a clientId" }
+            require(!configuration.clientId.isNullOrBlank()) { "PublicClient requires a clientId" }
             return PublicClient(WorkOSClient(configuration))
         }
     }

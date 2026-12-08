@@ -26,10 +26,9 @@ private val testJson = Json { ignoreUnknownKeys = true }
 private fun clientFor(server: MockWebServer) =
     WorkOSClient(
         Configuration(
-            apiKey = "sk_test_123",
+            clientId = "client_test_123",
             baseUrl = server.url("/").toString().trimEnd('/'),
             maxRetries = 0,
-            clientId = "client_test_123",
         ),
     )
 

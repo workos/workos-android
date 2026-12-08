@@ -27,6 +27,7 @@ import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -121,14 +122,11 @@ class HelpersTest {
     // --- H19: public client factory -----------------------------------------
 
     @Test
-    fun `H19 public client exposes the pkce surface and carries no api key`() {
+    fun `H19 public client exposes the pkce surface`() {
         val public = PublicClient.create(clientId = "client_123")
 
         assertEquals("client_123", public.clientId)
         assertNotNull(public.pkce.generate().codeChallenge)
-        // An empty API key is deliberate: a mobile binary cannot hold a secret, so
-        // reaching past this facade must fail at the server rather than silently work.
-        assertEquals("", public.client.configuration.apiKey)
     }
 
     @Test
@@ -153,11 +151,10 @@ class HelpersTest {
     }
 
     @Test
-    fun `H19 an empty api key reaches the wire, so the server rejects rather than the client`() =
+    fun `H19 a public client sends no Authorization header`() =
         runTest {
-            // The README claims a stray call past the facade "fails at the server".
-            // That is only true if the empty key produces a well-formed request instead
-            // of throwing locally — otherwise the developer gets a confusing client error.
+            // A mobile binary cannot hold a secret. The invariant is that a request goes
+            // out with no credential in it, rather than a credential being fabricated.
             val server = MockWebServer()
             server.start()
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"message":"Unauthorized"}"""))
@@ -167,11 +164,7 @@ class HelpersTest {
 
             // A server-side 401, not a client-side crash.
             assertTrue(error is AuthenticationException, "expected AuthenticationException, got $error")
-            // OkHttp trims the trailing space, so the header is bare "Bearer" — present,
-            // well-formed, and carrying no credential. That is the invariant: a request
-            // went out with no secret in it, rather than a secret being fabricated.
-            val auth = server.awaitRequest().headerValue("Authorization")
-            assertEquals("Bearer", auth)
+            assertNull(server.awaitRequest().headerValue("Authorization"))
         }
 
     @Test
@@ -237,7 +230,6 @@ class HelpersTest {
             )
 
         val configuration = public.client.configuration
-        assertEquals("", configuration.apiKey)
         assertEquals("client_123", configuration.clientId)
         assertEquals("https://api.example.test", configuration.baseUrl)
         assertEquals(5L, configuration.timeoutSeconds)
@@ -247,7 +239,7 @@ class HelpersTest {
 
     @Test
     fun `H19 create from a configuration keeps that configuration`() {
-        val configuration = Configuration(apiKey = "", clientId = "client_123", maxRetries = 0)
+        val configuration = Configuration(clientId = "client_123", maxRetries = 0)
 
         val public = PublicClient.create(configuration)
 
@@ -256,17 +248,9 @@ class HelpersTest {
     }
 
     @Test
-    fun `H19 create from a configuration rejects an api key`() {
-        // A public client must never carry an API key: an APK is extractable.
-        assertFailsWith<IllegalArgumentException> {
-            PublicClient.create(Configuration(apiKey = "sk_test_123", clientId = "client_123"))
-        }
-    }
-
-    @Test
     fun `H19 create from a configuration requires a client id`() {
         assertFailsWith<IllegalArgumentException> {
-            PublicClient.create(Configuration(apiKey = ""))
+            PublicClient.create(Configuration(clientId = ""))
         }
     }
 

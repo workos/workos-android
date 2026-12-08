@@ -39,7 +39,7 @@ class TransportBehaviorTest {
         okHttpClient: OkHttpClient? = null,
     ) = WorkOSClient(
         Configuration(
-            apiKey = "sk_test_123",
+            clientId = "client_123",
             baseUrl = server.url("/").toString().trimEnd('/'),
             timeoutSeconds = timeoutSeconds,
             maxRetries = maxRetries,
@@ -67,14 +67,26 @@ class TransportBehaviorTest {
          "expires_in":300}
         """.trimIndent().replace("\n", "").replace(" ", "")
 
+    /** A public client holds no API key, so the transport sends no Authorization header of its own. */
     @Test
-    fun `sends the api key as a bearer token`() =
+    fun `sends no Authorization header by default`() =
         runTest {
             val (c, server) = testClient(responding = profileJson)
 
             c.sso.getProfile()
 
-            assertEquals("Bearer sk_test_123", server.awaitRequest().headerValue("Authorization"))
+            assertNull(server.awaitRequest().headerValue("Authorization"))
+        }
+
+    /** The user's access token travels per request, which is how `sso.getProfile` is called. */
+    @Test
+    fun `a per-request Authorization header reaches the wire`() =
+        runTest {
+            val (c, server) = testClient(responding = profileJson)
+
+            c.sso.getProfile(requestOptions = RequestOptions(headers = mapOf("Authorization" to "Bearer access_123")))
+
+            assertEquals("Bearer access_123", server.awaitRequest().headerValue("Authorization"))
         }
 
     @Test
@@ -321,7 +333,7 @@ class TransportBehaviorTest {
         runTest {
             val c =
                 WorkOSClient(
-                    Configuration(apiKey = "sk_test_123", baseUrl = closedPortUrl(), maxRetries = 2),
+                    Configuration(clientId = "client_123", baseUrl = closedPortUrl(), maxRetries = 2),
                 )
 
             val error = runCatching { c.sso.getProfile() }.exceptionOrNull()
@@ -526,7 +538,7 @@ class TransportBehaviorTest {
                 val c =
                     WorkOSClient(
                         Configuration(
-                            apiKey = "sk_test_123",
+                            clientId = "client_123",
                             baseUrl = "http://api.example.invalid",
                             maxRetries = 0,
                             okHttpClient = appClient,

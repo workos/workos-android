@@ -10,19 +10,21 @@ import com.workos.android.internal.Transport
  * properties on this class — same module, so they can read [transport] without it
  * becoming public API. Hand-maintained helpers in `helpers/` mount the same way.
  *
+ * The client holds no API key: this SDK is a public client. Most apps use
+ * `PublicClient.create` instead of this class directly.
+ *
  * ```kotlin
- * val client = WorkOSClient(apiKey = "sk_test_...")
- * val org = client.organizations.create(name = "Acme")
+ * val client = WorkOSClient(clientId = "client_...")
+ * val device = client.userManagement.createDevice(clientId = client.configuration.clientId)
  * ```
  */
 public class WorkOSClient(
     public val configuration: Configuration,
 ) {
     public constructor(
-        apiKey: String,
+        clientId: String,
         baseUrl: String = Configuration.DEFAULT_BASE_URL,
-        clientId: String? = null,
-    ) : this(Configuration(apiKey = apiKey, baseUrl = baseUrl, clientId = clientId))
+    ) : this(Configuration(clientId = clientId, baseUrl = baseUrl))
 
     internal val transport: Transport = Transport(configuration)
 }
