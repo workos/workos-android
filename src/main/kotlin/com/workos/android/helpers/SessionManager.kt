@@ -18,8 +18,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.Base64
 
@@ -386,15 +387,18 @@ public class SessionManager(
         generation++
     }
 
+    /**
+     * A token whose `exp` claim is missing or not a number counts as expired, so
+     * the manager tries the refresh token instead of throwing. The casts are safe:
+     * `jsonPrimitive` would throw on an object or array.
+     */
     private fun isExpired(accessToken: String): Boolean {
-        val expiresAt = claims(accessToken)?.get(EXPIRATION_CLAIM)?.jsonPrimitive?.longOrNull ?: return true
+        val expiresAt = (claims(accessToken)?.get(EXPIRATION_CLAIM) as? JsonPrimitive)?.longOrNull ?: return true
         return expiresAt <= now() + refreshLeewaySeconds
     }
 
     private fun organizationId(accessToken: String): String? =
-        claims(accessToken)?.get(ORGANIZATION_CLAIM)?.let { claim ->
-            runCatching { claim.jsonPrimitive.content }.getOrNull()
-        }
+        (claims(accessToken)?.get(ORGANIZATION_CLAIM) as? JsonPrimitive)?.contentOrNull
 
     /** What a refresh was started from: the tokens it sends and the generation it must still see. */
     private class Snapshot(
