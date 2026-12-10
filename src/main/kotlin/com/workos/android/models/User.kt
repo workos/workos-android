@@ -2,9 +2,9 @@
 
 package com.workos.android.models
 
-import kotlinx.datetime.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 /** The user object. */
 @Serializable

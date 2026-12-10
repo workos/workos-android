@@ -50,17 +50,16 @@ dependencies {
   // kotlinx.serialization rather than Jackson: compile-time serializers, no
   // reflection, no R8/ProGuard keep rules. This is the decisive difference from
   // workos-kotlin and the reason `android` is a separate emitter.
-  // `api` because JsonElement/JsonObject appear in public signatures
-  // (WorkOSException.raw, Session.sealData) — consumers must be able to compile
-  // against those members without re-declaring the dependency.
-  api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-
-  // kotlinx-datetime for model timestamps. The documented minimum is API 26
-  // (see README.md "Requirements"). At API 26, java.time is available without
-  // desugaring, so the choice of kotlinx-datetime is about API shape, not
-  // desugaring.
-  // `api` because Instant is the type of every model timestamp field.
-  api("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
+  // `api` because JsonElement appears in public signatures
+  // (WorkOSException.raw, Profile.rawAttributes) — consumers must be able to
+  // compile against those members without re-declaring the dependency.
+  // 1.9.0 is the minimum: it is the first release with a built-in serializer
+  // for kotlin.time.Instant, the type of every model timestamp field. That
+  // type is in the Kotlin standard library, so the SDK has no date library as
+  // a dependency. Do not add kotlinx-datetime back: its 0.7.0 release removed
+  // kotlinx.datetime.Instant, so a model compiled against that class fails in
+  // an app that resolves kotlinx-datetime 0.7 or later.
+  api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
 
   // `api` because StateFlow is the type of SessionManager.state. Consumers must
   // be able to compile against it without re-declaring the dependency.

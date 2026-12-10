@@ -213,6 +213,11 @@ the public-client surface only.
 - `POST /sso/token` is not available: the API reads an API key from
   `client_secret` on that endpoint. Use AuthKit with PKCE for a complete flow.
 - The SDK no longer depends on `nimbus-jose-jwt`.
+- The SDK no longer depends on `kotlinx-datetime`. The timestamps of `User`
+  (`createdAt`, `updatedAt`, `lastSignInAt`) are `kotlin.time.Instant` from the
+  Kotlin standard library, not `kotlinx.datetime.Instant`. kotlinx-datetime 0.7
+  and later uses the same standard library type, so no conversion is necessary
+  there. The minimum `kotlinx-serialization-json` version is 1.9.0.
 - `SSO` is renamed `Sso` and `SSOProvider` is renamed `SsoProvider`.
 
 ## Next steps

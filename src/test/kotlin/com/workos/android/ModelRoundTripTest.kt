@@ -43,10 +43,10 @@ import com.workos.android.models.MfaEnrollmentOAuthErrorBody
 import com.workos.android.models.MustUseSsoForSelectedOrganizationMessageErrorBody
 import com.workos.android.models.OAuthErrorBody
 import com.workos.android.models.User
-import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.time.Instant
 
 /**
  * Serialization round-trip coverage: every model here is encoded, decoded, and
