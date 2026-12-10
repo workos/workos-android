@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Usage: script/release-files collect <local Maven repository> <output directory>
+#        script/release-files verify  <local Maven repository> <output directory>
+#
+# Collects, or verifies, the files that a release publishes to Maven Central:
+# for each artifact the library (a jar or an AAR), the sources jar, the
+# javadoc jar if there is one, the POM, and the Gradle module file.
+#
+# Maven Central has no attestations. The release workflow makes a GitHub
+# artifact attestation for these files before it publishes them. The
+# attestation is of use only if Maven Central gets the same files, so the
+# workflow runs this script two times.
+#
+# The input is a local Maven repository that this command wrote:
+#
+#   ./gradlew publishMavenPublicationToMavenLocal -Prelease -Dmaven.repo.local=<directory>
+#
+# That task publishes the same files as the Maven Central task, with the same
+# names, so this script needs no list of files and no build paths.
+#
+# `collect` copies the published files to the output directory. It leaves out
+# the PGP signatures and the local repository metadata.
+#
+# `verify` runs after the Maven Central publish, on a second local repository
+# that was written after it. It compares those files with the first copies.
+# If Gradle built a file again with different bytes, the two are different,
+# and Maven Central did not get the attested file.
+set -euo pipefail
+
+usage() {
+  sed -n '2,3p' "$0" | sed 's/^# //' >&2
+  exit 2
+}
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f 1
+  else
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  fi
+}
+
+[ "$#" -eq 3 ] || usage
+mode="$1"
+repository_dir="$2"
+out_dir="$3"
+
+[ -d "$repository_dir" ] || fail "$repository_dir is not there; publish to the local Maven repository first"
+
+# Prints the path of each published file in the local Maven repository, one
+# per line.
+published_files() {
+  find "$repository_dir" -type f ! -name '*.asc' ! -name 'maven-metadata*' | sort
+}
+
+case "$mode" in
+  collect)
+    if [ -e "$out_dir" ] && [ -n "$(ls -A "$out_dir")" ]; then
+      fail "$out_dir is not empty"
+    fi
+    mkdir -p "$out_dir"
+
+    count=0
+    while IFS= read -r file; do
+      name="$(basename "$file")"
+      # A file name has the artifact ID in it, so two artifacts do not have a
+      # file with the same name.
+      [ ! -e "$out_dir/$name" ] || fail "$repository_dir has two files with the name $name"
+      cp "$file" "$out_dir/$name"
+      echo "$(sha256_of "$out_dir/$name")  $name"
+      count=$((count + 1))
+    done < <(published_files)
+    [ "$count" -gt 0 ] || fail "$repository_dir has no published files"
+    ;;
+  verify)
+    [ -d "$out_dir" ] || fail "$out_dir is not there"
+
+    failed=0
+    count=0
+    while IFS= read -r file; do
+      name="$(basename "$file")"
+      count=$((count + 1))
+      if [ ! -f "$out_dir/$name" ]; then
+        echo "error: $name was published but not attested" >&2
+        failed=1
+      elif cmp -s "$file" "$out_dir/$name"; then
+        echo "ok: $name"
+      else
+        echo "error: $name is different from the attested file" >&2
+        failed=1
+      fi
+    done < <(published_files)
+
+    attested="$(find "$out_dir" -type f | wc -l | tr -d ' ')"
+    if [ "$count" -ne "$attested" ]; then
+      echo "error: $attested files were attested, and $count files are published" >&2
+      failed=1
+    fi
+    if [ "$failed" -ne 0 ]; then
+      fail "Maven Central did not get the attested files"
+    fi
+    ;;
+  *)
+    usage
+    ;;
+esac

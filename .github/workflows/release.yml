@@ -10,6 +10,9 @@ defaults:
 
 permissions:
   contents: read
+  # For the artifact attestation of the release files.
+  id-token: write
+  attestations: write
 
 jobs:
   publish:
@@ -53,6 +56,31 @@ jobs:
             echo "__EOF__"
           } >> "$GITHUB_ENV"
 
+      # Maven Central has no attestations, so this job makes a GitHub artifact
+      # attestation for the files that it publishes. The local publish task
+      # writes the same files as the Maven Central task, with the same names,
+      # to a directory. script/release-files copies them without the PGP
+      # signatures, and the next step attests the copies. The last step of
+      # the job proves that the Maven Central publish used the same bytes. To
+      # verify a file from Maven Central:
+      #
+      #   gh attestation verify workos-android-<version>.jar --repo workos/workos-android
+      - name: Build the release files
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.NEXUS_SIGNING_PASSWORD }}
+        run: |
+          ./gradlew publishMavenPublicationToMavenLocal --no-configuration-cache -Prelease -Dmaven.repo.local="$RUNNER_TEMP/maven-before"
+          ./gradlew -p android publishMavenPublicationToMavenLocal --no-configuration-cache -Prelease -Dmaven.repo.local="$RUNNER_TEMP/maven-before"
+          script/release-files collect "$RUNNER_TEMP/maven-before" "$RUNNER_TEMP/release-files"
+
+      # Keep this step directly before the publish step, so that a job that
+      # stops early signs nothing. If this step fails, the job publishes
+      # nothing.
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-files/*
+
       - name: Publish to Maven Central
         env:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.NEXUS_SIGNING_PASSWORD }}
@@ -61,3 +89,15 @@ jobs:
         run: |
           ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
           ./gradlew -p android publishAndReleaseToMavenCentral --no-configuration-cache -Prelease
+
+      # The publish task uploads the files from the build directories. This
+      # step writes them to a second local repository and compares them with
+      # the attested copies. A failure here means that the attestation does
+      # not verify the published files.
+      - name: Verify that Maven Central got the attested files
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.NEXUS_SIGNING_PASSWORD }}
+        run: |
+          ./gradlew publishMavenPublicationToMavenLocal --no-configuration-cache -Prelease -Dmaven.repo.local="$RUNNER_TEMP/maven-after"
+          ./gradlew -p android publishMavenPublicationToMavenLocal --no-configuration-cache -Prelease -Dmaven.repo.local="$RUNNER_TEMP/maven-after"
+          script/release-files verify "$RUNNER_TEMP/maven-after" "$RUNNER_TEMP/release-files"
