@@ -24,6 +24,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Restores the Gradle user home from the GitHub Actions cache: the
+      # dependencies and the wrapper distribution. A job does not download
+      # what the cache has, so a registry error for those files cannot stop
+      # it. Only a job on `main` writes the cache. A pull request reads the
+      # cache of `main`. docs.yml uses the same action.
+      - uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
       - name: Build
         run: |
           ./gradlew build
@@ -37,6 +43,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Restores the Gradle user home from the cache; see the note in the
+      # `build` job.
+      - uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
       - name: Test
         run: |
           ./gradlew test --info
@@ -50,6 +59,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Restores the Gradle user home from the cache; see the note in the
+      # `build` job.
+      - uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
       # The android/ build makes the two published AARs and needs the Android
       # SDK; the root build does not.
       # The runner image ships the SDK and its sdkmanager, so no action is
