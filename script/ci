@@ -28,4 +28,9 @@ echo "==> Building the core AAR, and building and testing the AuthKit module..."
 echo "==> Comparing the core AAR with the tested classes..."
 script/check-core-aar
 
+# An app sets the placeholders of the redirect Activity. The AuthKit AAR must
+# keep them.
+echo "==> Checking the manifest of the AuthKit AAR..."
+script/check-authkit-manifest
+
 echo "==> All checks passed."

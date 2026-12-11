@@ -64,6 +64,11 @@ jobs:
       - name: Build and test
         run: |
           ./gradlew -p android build test --info
+      # An app sets the two placeholders of the redirect Activity. This step
+      # makes sure that the manifest of the AuthKit AAR still has them.
+      - name: Check the manifest of the AuthKit AAR
+        run: |
+          script/check-authkit-manifest
       # The `test` job runs the core tests on the classes of the root build. A
       # release publishes the classes of the core AAR. This step compiles the
       # root build and compares the two.

@@ -122,6 +122,9 @@ android {
 }
 ```
 
+Set the two placeholders in each app that uses this artifact. Without them, the
+build stops at the manifest merge.
+
 Build the launcher once, with the session manager and the encrypted store. Both
 stores key on the client ID, on Android and on iOS:
 

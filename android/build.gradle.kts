@@ -45,12 +45,6 @@ android {
   defaultConfig {
     // The documented minimum of the core; see README.md "Requirements".
     minSdk = 26
-
-    // The redirect Activity's intent-filter. An app sets both in its own
-    // `manifestPlaceholders` to the scheme and host of its redirect URI. These
-    // defaults only let this module build and test on its own.
-    manifestPlaceholders["workosAuthKitScheme"] = "workos-authkit"
-    manifestPlaceholders["workosAuthKitHost"] = "callback"
   }
 
   compileOptions {
@@ -61,6 +55,24 @@ android {
   testOptions {
     // Robolectric reads the merged manifest and resources.
     unitTests.isIncludeAndroidResources = true
+  }
+}
+
+// The intent-filter of the redirect Activity has two placeholders:
+// `workosAuthKitScheme` and `workosAuthKitHost`. An app sets them in its own
+// `manifestPlaceholders` to the scheme and host of its redirect URI.
+//
+// Do not set them in `defaultConfig` or in a build type. The Android Gradle
+// plugin then writes the values into the manifest of the AAR, and the
+// placeholders of the app have no effect. Only the unit tests get values
+// here, because the merge of their manifest fails without them.
+// script/check-authkit-manifest makes sure that the AAR keeps the placeholders.
+androidComponents {
+  onVariants { variant ->
+    variant.hostTests.values.forEach { test ->
+      test.manifestPlaceholders.put("workosAuthKitScheme", "workos-authkit")
+      test.manifestPlaceholders.put("workosAuthKitHost", "callback")
+    }
   }
 }
 
