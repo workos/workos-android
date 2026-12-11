@@ -91,6 +91,10 @@ share one refresh. Only an `invalid_grant` answer signs the user out. A network
 failure, a 5xx, or a 429 keeps the session and throws, so try again later. Observe
 `session.state` to drive your UI.
 
+A store read that throws signs nobody out either. `restore()` and `accessToken()`
+pass the exception on and keep the stored session, so try again later. A
+`SessionStore` returns `null` only when there is no session.
+
 ## Native sign-in on Android
 
 The `workos-android-authkit` artifact is the Android layer: it opens AuthKit in a
@@ -126,6 +130,11 @@ val client = PublicClient.create(clientId = "client_123")
 val sessions = SessionManager(client, KeystoreSessionStore(context, clientId = "client_123"))
 val launcher = AuthKitLauncher(context, client, redirectUri = "myapp://callback", sessions = sessions)
 ```
+
+`KeystoreSessionStore` returns no session only when no retry can decrypt the
+stored value: the key is gone, or something changed the stored value. When the
+Keystore does not answer, the read throws an `IOException` and the session
+stays, so the user is not signed out.
 
 Start the sign-in from an Activity. Name the Activity that receives the result:
 

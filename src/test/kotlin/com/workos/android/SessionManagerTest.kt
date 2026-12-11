@@ -112,6 +112,30 @@ class SessionManagerTest {
             }
         }
 
+    @Test
+    fun `a failed store read signs nobody out and the next call reads again`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.use {
+                val stored = tokens(accessToken = jwt(exp = now + 3600))
+                val inner = InMemorySessionStore()
+                inner.saveTokens(stored)
+                val m = manager(clientFor(server), FailingLoadStore(inner, failures = 2))
+
+                assertFailsWith<java.io.IOException> { m.restore() }
+                assertEquals(SessionState.Unknown, m.state.value)
+                assertFailsWith<java.io.IOException> { m.accessToken() }
+                assertEquals(SessionState.Unknown, m.state.value)
+
+                // The store answers again: the session is still there.
+                assertEquals(stored.accessToken, m.accessToken())
+                assertEquals(SessionState.SignedIn(stored), m.state.value)
+                assertNotNull(inner.load())
+                assertEquals(0, server.requestCount)
+            }
+        }
+
     // --- signIn ---------------------------------------------------------------
 
     @Test
@@ -811,6 +835,21 @@ private class CancelDuringWriteStore(
         cancelCaller()
         yield()
     }
+}
+
+/** A store whose first [failures] reads throw, as a Keystore that does not answer, and whose later reads work. */
+private class FailingLoadStore(
+    private val delegate: SessionStore,
+    private var failures: Int,
+) : SessionStore {
+    override suspend fun load(): String? {
+        if (failures-- > 0) throw java.io.IOException("store not available")
+        return delegate.load()
+    }
+
+    override suspend fun save(serialized: String) = delegate.save(serialized)
+
+    override suspend fun clear() = delegate.clear()
 }
 
 /** A store whose save fails, to prove a store failure is not swallowed as a refresh outcome. */

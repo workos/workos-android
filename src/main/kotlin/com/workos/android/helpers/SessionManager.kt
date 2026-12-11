@@ -32,7 +32,13 @@ import java.util.Base64
  * app trusts with a refresh token. Never log the value.
  */
 public interface SessionStore {
-    /** The value of the last [save], or `null` after [clear] or before any save. */
+    /**
+     * The value of the last [save], or `null` after [clear] or before any save.
+     *
+     * Return `null` only when there is no session. When the read fails and the
+     * value can still be there, throw. The manager reads `null` as signed out,
+     * and passes an exception on with the session kept.
+     */
     public suspend fun load(): String?
 
     /** Replace the stored value. Must complete before it returns. */
@@ -205,6 +211,10 @@ public class SessionManager(
      * Read the store and publish what it holds: [SessionState.SignedIn] when it
      * holds tokens, [SessionState.SignedOut] otherwise. A value that does not
      * decode counts as no session and is cleared.
+     *
+     * A read that throws signs nobody out. This call passes the exception on,
+     * publishes nothing, and leaves the store as it is, so a later call reads
+     * the store again. [accessToken] and [refresh] do the same on first use.
      *
      * The read runs outside the lock. A sign-in, a sign-out, a refresh or another
      * restore that publishes while the read runs wins: this call then publishes
