@@ -2,6 +2,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 
 group = "com.workos"
+
+// release-please writes this line. The android/ build reads it for the version
+// of the two published artifacts.
 version = "0.4.2" // x-release-please-version
 
 if (!project.hasProperty("release")) {
@@ -9,11 +12,11 @@ if (!project.hasProperty("release")) {
 }
 
 plugins {
-  // Currently the JVM plugin, not `com.android.library`. Nothing in the generated
-  // SDK touches an Android API — it is OkHttp + kotlinx only — so a plain JVM
-  // library is consumable from Android and buildable without the Android SDK.
-  // Switching to `com.android.library` to publish an AAR is a build-file change,
-  // not a source change. See the "Requirements" section of README.md.
+  // The JVM plugin, not `com.android.library`. This build compiles the SDK for
+  // the JVM, runs the tests, and makes the API reference. It needs no Android
+  // SDK, so `oagen generate` can format its output on a machine that has none.
+  // This build publishes nothing. The android/ build compiles the same sources
+  // and publishes them as an AAR; see android/core/build.gradle.kts.
   id("org.jetbrains.kotlin.jvm") version "2.4.0"
 
   id("org.jetbrains.kotlin.plugin.serialization") version "2.4.0"
@@ -24,13 +27,6 @@ plugins {
   // .github/workflows/docs.yml via ./script/docs. Only the `html` publication
   // is used; it runs solely through script/docs, never on the CI build path.
   id("org.jetbrains.dokka") version "2.2.0"
-
-  // Maven Central publishing (com.vanniktech.maven.publish). The split
-  // release process: release-please.yml tags + creates the GitHub Release;
-  // .github/workflows/release.yml consumes `release: published` and runs
-  // `publishAndReleaseToMavenCentral -Prelease`. Signing key + Maven Central
-  // credentials are injected via ORG_GRADLE_PROJECT_* env vars in release.yml.
-  id("com.vanniktech.maven.publish") version "0.36.0"
 
   `java-library`
 }
@@ -47,31 +43,10 @@ dependencies {
 
   implementation("org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion")
 
-  // kotlinx.serialization rather than Jackson: compile-time serializers, no
-  // reflection, no R8/ProGuard keep rules. This is the decisive difference from
-  // workos-kotlin and the reason `android` is a separate emitter.
-  // `api` because JsonElement appears in public signatures
-  // (WorkOSException.raw, Profile.rawAttributes) — consumers must be able to
-  // compile against those members without re-declaring the dependency.
-  // 1.9.0 is the minimum: it is the first release with a built-in serializer
-  // for kotlin.time.Instant, the type of every model timestamp field. That
-  // type is in the Kotlin standard library, so the SDK has no date library as
-  // a dependency. Do not add kotlinx-datetime back: its 0.7.0 release removed
-  // kotlinx.datetime.Instant, so a model compiled against that class fails in
-  // an app that resolves kotlinx-datetime 0.7 or later.
-  api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-
-  // `api` because StateFlow is the type of SessionManager.state. Consumers must
-  // be able to compile against it without re-declaring the dependency.
-  api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-
-  // OkHttp 5 supports API 21 and later, so it sets no floor above the
-  // documented minimum of API 26. Apps that already use OkHttp 5 resolve one
-  // OkHttp version, with no 4.x to 5.x conflict.
-  // `api` because OkHttpClient is the type of Configuration.okHttpClient.
-  // Consumers must be able to compile against it without re-declaring the
-  // dependency.
-  api("com.squareup.okhttp3:okhttp:5.5.1")
+  // The dependencies of the published artifact. The list is in
+  // gradle/libs.versions.toml, with the reason for each library. The android/
+  // build publishes the same list, so change it there and not here.
+  api(libs.bundles.core.api)
 
   testImplementation(kotlin("test"))
 
@@ -108,40 +83,4 @@ kotlin {
 tasks.test {
   useJUnitPlatform()
   testLogging { events("failed") }
-}
-
-mavenPublishing {
-  publishToMavenCentral(automaticRelease = true)
-  signAllPublications()
-
-  coordinates("com.workos", "workos-android", version.toString())
-
-  pom {
-    name.set("WorkOS Android SDK")
-    description.set(
-      "The WorkOS Android (Kotlin) library provides convenient access to the WorkOS API " +
-        "from applications written in Kotlin for Android.",
-    )
-    url.set("https://github.com/workos/workos-android")
-    licenses {
-      license {
-        name.set("MIT License")
-        url.set("https://github.com/workos/workos-android/blob/main/LICENSE")
-      }
-    }
-    developers {
-      developer {
-        id.set("workos")
-        name.set("WorkOS")
-        email.set("sdk@workos.com")
-        organization.set("WorkOS")
-        organizationUrl.set("https://workos.com")
-      }
-    }
-    scm {
-      connection.set("scm:git:git://github.com/workos/workos-android.git")
-      developerConnection.set("scm:git:git@github.com:workos/workos-android.git")
-      url.set("https://github.com/workos/workos-android")
-    }
-  }
 }

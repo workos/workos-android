@@ -50,7 +50,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      # The android/ included build needs the Android SDK; the core does not.
+      # The android/ build makes the two published AARs and needs the Android
+      # SDK; the root build does not.
       # The runner image ships the SDK and its sdkmanager, so no action is
       # needed. The package ids are the sdkmanager ones: the API 37 platform
       # is `android-37.0`. AGP downloads anything else it needs, as the
@@ -63,3 +64,10 @@ jobs:
       - name: Build and test
         run: |
           ./gradlew -p android build test --info
+      # The `test` job runs the core tests on the classes of the root build. A
+      # release publishes the classes of the core AAR. This step compiles the
+      # root build and compares the two.
+      - name: Compare the core AAR with the tested classes
+        run: |
+          ./gradlew compileKotlin
+          script/check-core-aar

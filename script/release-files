@@ -3,8 +3,8 @@
 #        script/release-files verify  <local Maven repository> <output directory>
 #
 # Collects, or verifies, the files that a release publishes to Maven Central:
-# for each artifact the library (a jar or an AAR), the sources jar, the
-# javadoc jar if there is one, the POM, and the Gradle module file.
+# for each artifact the AAR, the sources jar, the javadoc jar, the POM, and
+# the Gradle module file.
 #
 # Maven Central has no attestations. The release workflow makes a GitHub
 # artifact attestation for these files before it publishes them. The
@@ -13,7 +13,7 @@
 #
 # The input is a local Maven repository that this command wrote:
 #
-#   ./gradlew publishMavenPublicationToMavenLocal -Prelease -Dmaven.repo.local=<directory>
+#   ./gradlew -p android publishMavenPublicationToMavenLocal -Prelease -Dmaven.repo.local=<directory>
 #
 # That task publishes the same files as the Maven Central task, with the same
 # names, so this script needs no list of files and no build paths.

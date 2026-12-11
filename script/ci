@@ -12,15 +12,20 @@ echo "==> Checking lint..."
 echo "==> Running tests..."
 ./gradlew test
 
-# The AuthKit module is an included build under android/. `-p android` makes it
-# the build root; it pulls the core in through includeBuild("..").
+# The android/ build makes the two published AARs: the core, from the sources
+# above, and the AuthKit module. `-p android` makes it the build root.
 echo "==> Formatting the AuthKit module..."
 ./gradlew -p android ktlintFormat
 
 echo "==> Checking the AuthKit module..."
 ./gradlew -p android ktlintCheck
 
-echo "==> Building and testing the AuthKit module..."
+echo "==> Building the core AAR, and building and testing the AuthKit module..."
 ./gradlew -p android build test
+
+# The tests above ran on the classes of the root build. A release publishes the
+# classes of the core AAR.
+echo "==> Comparing the core AAR with the tested classes..."
+script/check-core-aar
 
 echo "==> All checks passed."
