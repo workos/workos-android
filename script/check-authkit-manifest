@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Usage: script/check-authkit-manifest
+#
+# Checks that the manifest of the AuthKit AAR keeps the two placeholders of
+# the redirect Activity.
+#
+# An app sets `workosAuthKitScheme` and `workosAuthKitHost` to the scheme and
+# the host of its redirect URI. Those values apply only if the manifest of the
+# AAR still has the placeholders. If the android/ build sets a value for the
+# library, the AAR has that value. The redirect Activity then does not get the
+# redirect of the app.
+#
+# Run this command first:
+#
+#   ./gradlew -p android assembleRelease
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+aar="android/build/outputs/aar/workos-android-authkit-release.aar"
+
+[ -f "$aar" ] || fail "$aar is not there; run ./gradlew -p android assembleRelease first"
+
+manifest="$(unzip -p "$aar" AndroidManifest.xml)"
+
+for attribute in 'android:scheme="${workosAuthKitScheme}"' 'android:host="${workosAuthKitHost}"'; do
+  if ! grep -qF "$attribute" <<<"$manifest"; then
+    fail "the manifest of the AuthKit AAR does not have $attribute; the android/ build must not set a value for the placeholder, see android/build.gradle.kts"
+  fi
+done
+
+echo "ok: the manifest of the AuthKit AAR keeps the placeholders of the redirect Activity"
