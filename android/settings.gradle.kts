@@ -1,8 +1,13 @@
-// The AuthKit module is an included build, not a subproject. The root stays a
-// pure Kotlin JVM library that oagen generates into and builds without the
-// Android SDK; this build adds the Android-only layer on top of it and
-// publishes a separate AAR. Run it from the repository root with
-// `./gradlew -p android <task>`.
+// This build makes the two published artifacts. Run it from the repository
+// root with `./gradlew -p android <task>`.
+//
+//   `:core`       com.workos:workos-android          the SDK, from ../src
+//   root project  com.workos:workos-android-authkit  the sign-in layer, from src
+//
+// It is not a part of the root build. The Android Gradle plugin needs the
+// Android SDK for each Gradle call. The root build is a Kotlin JVM build, so
+// oagen can generate into it and format the output with no Android SDK. The
+// root build compiles and tests the same sources as `:core`.
 pluginManagement {
   repositories {
     google()
@@ -20,14 +25,15 @@ dependencyResolutionManagement {
     google()
     mavenCentral()
   }
+
+  // The dependency list of the core. The root build reads the same file.
+  versionCatalogs {
+    create("libs") {
+      from(files("../gradle/libs.versions.toml"))
+    }
+  }
 }
 
 rootProject.name = "workos-android-authkit"
 
-// `com.workos:workos-android` resolves to the root project's sources, so the
-// module always builds against the core in this checkout.
-includeBuild("..") {
-  dependencySubstitution {
-    substitute(module("com.workos:workos-android")).using(project(":"))
-  }
-}
+include(":core")

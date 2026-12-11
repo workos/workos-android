@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Usage: script/check-core-aar
+#
+# Checks that the core AAR has the same class files as the root build.
+#
+# Two builds compile the SDK sources. The root build compiles them for the JVM
+# and runs the tests. The android/ build compiles them again for the AAR that
+# a release publishes. The tests are of use only if the two builds give the
+# same classes, so this script compares the files byte for byte.
+#
+# Run these commands first:
+#
+#   ./gradlew compileKotlin
+#   ./gradlew -p android :core:assembleRelease
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+classes_dir="build/classes/kotlin/main"
+aar="android/core/build/outputs/aar/core-release.aar"
+
+[ -d "$classes_dir" ] || fail "$classes_dir is not there; run ./gradlew compileKotlin first"
+[ -f "$aar" ] || fail "$aar is not there; run ./gradlew -p android :core:assembleRelease first"
+
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+unzip -q "$aar" classes.jar -d "$work_dir"
+mkdir "$work_dir/classes"
+unzip -q "$work_dir/classes.jar" -d "$work_dir/classes"
+
+if ! diff -r "$classes_dir" "$work_dir/classes"; then
+  fail "the core AAR and the root build have different classes; the two builds must compile the SDK with the same compiler options, module name, and dependencies"
+fi
+
+count="$(find "$classes_dir" -type f | wc -l | tr -d ' ')"
+echo "ok: the core AAR has the $count class files of the root build"

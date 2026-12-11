@@ -8,17 +8,24 @@ plugins {
   // AGP 9 and compileSdk 37: the current AndroidX releases and OkHttp 5's
   // Android artifact require both. AGP 9 compiles Kotlin itself with the
   // Kotlin Gradle plugin on the classpath, so the Kotlin plugin is declared
-  // but not applied. Its version must match the root, as the root's class
-  // metadata is read by this compiler.
+  // but not applied. Its version is the version of the root build, so the two
+  // builds compile the SDK with one compiler.
   id("com.android.library") version "9.5.3"
   id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+
+  // For the `:core` module, which applies them. The versions are the versions
+  // of the root build.
+  id("org.jetbrains.kotlin.plugin.serialization") version "2.4.0" apply false
+  id("org.jetbrains.dokka") version "2.2.0" apply false
+
   id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
   id("com.vanniktech.maven.publish") version "0.36.0"
 }
 
-// One version stream for both artifacts: release-please stamps the root build
-// file, and this module reads that line, so the AAR never drifts from the core
-// it was built against and release-please needs no second package.
+// One version for the two artifacts: release-please stamps the root build
+// file, and this build reads that line. The AuthKit AAR and the core that it
+// was built against always have the same version, and release-please needs no
+// second package.
 val rootVersion: String =
   file("../build.gradle.kts")
     .readLines()
@@ -26,8 +33,10 @@ val rootVersion: String =
     .substringAfter('"')
     .substringBefore('"')
 
-group = "com.workos"
-version = if (project.hasProperty("release")) rootVersion else "$rootVersion-SNAPSHOT"
+allprojects {
+  group = "com.workos"
+  version = if (hasProperty("release")) rootVersion else "$rootVersion-SNAPSHOT"
+}
 
 android {
   namespace = "com.workos.android.authkit"
@@ -64,10 +73,10 @@ tasks.withType<KotlinCompile>().configureEach {
 
 dependencies {
   // `api`: the module's public types take and return core types (PublicClient,
-  // SessionManager, AuthenticateResponse). The version is explicit so that
-  // the published POM carries it; in this build the included root project
-  // substitutes the module whatever the version says.
-  api("com.workos:workos-android:$rootVersion")
+  // SessionManager, AuthenticateResponse). The published POM names the core by
+  // its coordinates, `com.workos:workos-android`, with the version of this
+  // build.
+  api(project(":core"))
 
   implementation("androidx.browser:browser:1.10.0")
   implementation("androidx.core:core-ktx:1.19.1")

@@ -99,8 +99,8 @@ pass the exception on and keep the stored session, so try again later. A
 
 The `workos-android-authkit` artifact is the Android layer: it opens AuthKit in a
 Custom Tab, receives the redirect, keeps the PKCE state while the browser is in
-front, and stores the session encrypted. The core artifact above stays a plain
-JVM library.
+front, and stores the session encrypted. It depends on the core artifact above,
+so this one dependency is sufficient.
 
 Add the dependency:
 
@@ -227,6 +227,10 @@ the public-client surface only.
   Kotlin standard library, not `kotlinx.datetime.Instant`. kotlinx-datetime 0.7
   and later uses the same standard library type, so no conversion is necessary
   there. The minimum `kotlinx-serialization-json` version is 1.9.0.
+- The core artifact is an AAR, not a JAR. An Android project needs no change.
+  The AAR declares API level 26 as its minimum, so an app with a lower `minSdk`
+  fails at build time. A project that does not use the Android Gradle plugin
+  cannot use an AAR.
 - `SSO` is renamed `Sso` and `SSOProvider` is renamed `SsoProvider`.
 
 ## Next steps

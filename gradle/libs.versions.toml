@@ -1,0 +1,41 @@
+# The dependencies of the published core artifact, `com.workos:workos-android`.
+#
+# Two builds read this file. The root build compiles the SDK for the JVM and
+# runs the tests. The android/ build compiles the same sources and publishes
+# the AAR, with this list in its POM. One list keeps the tested versions and
+# the published versions the same.
+#
+# Each library is an `api` dependency. It has a type in a public signature, and
+# an app must be able to compile against that type with no dependency of its
+# own.
+
+[libraries]
+# kotlinx.serialization, not Jackson: the compiler makes the serializers, so
+# there is no reflection and there are no R8 or ProGuard keep rules. This is
+# the decisive difference from workos-kotlin and the reason `android` is a
+# separate emitter. JsonElement is in public signatures (WorkOSException.raw,
+# Profile.rawAttributes).
+#
+# 1.9.0 is the minimum: it is the first release with a built-in serializer for
+# kotlin.time.Instant, the type of each model timestamp field. That type is in
+# the Kotlin standard library, so the SDK has no date library as a dependency.
+# Do not add kotlinx-datetime back: its 0.7.0 release removed
+# kotlinx.datetime.Instant, so a model compiled against that class fails in an
+# app that resolves kotlinx-datetime 0.7 or later.
+kotlinx-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0"
+
+# StateFlow is the type of SessionManager.state.
+kotlinx-coroutines-core = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0"
+
+# OkHttpClient is the type of Configuration.okHttpClient. OkHttp 5 supports
+# API 21 and later, so it sets no minimum above the documented API 26. An app
+# that already uses OkHttp 5 resolves one OkHttp version, with no 4.x to 5.x
+# conflict.
+okhttp = "com.squareup.okhttp3:okhttp:5.5.1"
+
+[bundles]
+core-api = [
+  "kotlinx-serialization-json",
+  "kotlinx-coroutines-core",
+  "okhttp",
+]

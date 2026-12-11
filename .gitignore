@@ -25,7 +25,7 @@ signing.key
 # Generated API docs site
 docs/_site/
 
-# Android SDK location for the android/ included build; set ANDROID_HOME instead.
+# Android SDK location for the android/ build; set ANDROID_HOME instead.
 local.properties
 
 # Staging-only smoke call plan (integrateTarget: false). Produced alongside the SDK
