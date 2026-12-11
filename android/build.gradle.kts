@@ -85,7 +85,11 @@ mavenPublishing {
   publishToMavenCentral(automaticRelease = true)
   signAllPublications()
 
-  configure(AndroidSingleVariantLibrary(variant = "release", sourcesJar = SourcesJar.Sources(), javadocJar = JavadocJar.None()))
+  // Maven Central accepts a component only with a sources jar and a javadoc
+  // jar, for each packaging except `pom`. It permits a placeholder jar when
+  // there is no documentation. The javadoc jar is that placeholder: the
+  // sources jar carries the KDoc, and the API reference is on GitHub Pages.
+  configure(AndroidSingleVariantLibrary(variant = "release", sourcesJar = SourcesJar.Sources(), javadocJar = JavadocJar.Empty()))
 
   coordinates("com.workos", "workos-android-authkit", version.toString())
 
