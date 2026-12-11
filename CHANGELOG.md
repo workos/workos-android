@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0](https://github.com/workos/workos-android/compare/v0.4.2...v0.5.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* Publish the core artifact as an AAR ([#33](https://github.com/workos/workos-android/issues/33))
+* Use the standard library Instant, remove kotlinx-datetime ([#32](https://github.com/workos/workos-android/issues/32))
+* ship the public-client surface only ([#28](https://github.com/workos/workos-android/issues/28))
+
+### Features
+
+* **authkit:** Add the Android AuthKit module with a Custom Tab launcher ([#25](https://github.com/workos/workos-android/issues/25)) ([9ef620b](https://github.com/workos/workos-android/commit/9ef620b93c5225349f02cf876dccf90e6845a7ef))
+* **generated:** AdminPortal, Agents, ApiKeys, AuditLogs, Authorization, ClientApi, Connect, DirectorySync, Events, FeatureFlags, Groups, MultiFactorAuth, OrganizationDomains, OrganizationMembership, Organizations, OrganizationsIssuerTrusts, Pipes, PlatformTeams, ProtectedResources, Radar, SSO, UserManagement, Vault, Webhooks, Widgets (batch 8927f73d) ([#29](https://github.com/workos/workos-android/issues/29)) ([9d22673](https://github.com/workos/workos-android/commit/9d226732349db9d31e3c38dd6deacd0acb300dc5))
+* Publish the core artifact as an AAR ([#33](https://github.com/workos/workos-android/issues/33)) ([9758d9e](https://github.com/workos/workos-android/commit/9758d9e7ad6b75202a16dd28f3e0829d517e5f55))
+* **session:** Add a session manager for public clients ([#24](https://github.com/workos/workos-android/issues/24)) ([5512c88](https://github.com/workos/workos-android/commit/5512c88a703100a91f02de91ba6b40af2ca7b86f))
+* ship the public-client surface only ([#28](https://github.com/workos/workos-android/issues/28)) ([d52b74e](https://github.com/workos/workos-android/commit/d52b74e3f2d83636512822fd7b20b4f02bc2ad70))
+* **transport:** Accept an app-supplied OkHttpClient and request options on PublicClient ([#21](https://github.com/workos/workos-android/issues/21)) ([8d6e44e](https://github.com/workos/workos-android/commit/8d6e44ee17266a67f6a8f09e24e53b6bb13f17f1))
+
+
+### Bug Fixes
+
+* **authkit:** Keep the redirect placeholders in the AAR ([#34](https://github.com/workos/workos-android/issues/34)) ([e8d7e0a](https://github.com/workos/workos-android/commit/e8d7e0a537047ff7070c08d3bb85156b36ec7d96))
+* **authkit:** Keep the session when the Keystore read fails ([#30](https://github.com/workos/workos-android/issues/30)) ([67a1a9c](https://github.com/workos/workos-android/commit/67a1a9c4e06c806dc5151200741857732ceb418d))
+* **authkit:** Publish a javadoc jar for the AuthKit AAR ([#31](https://github.com/workos/workos-android/issues/31)) ([302e250](https://github.com/workos/workos-android/commit/302e250addb16707bbd3a813bebdb0ad125620d9))
+* **transport:** Type network failures as not-sent or outcome-unknown ([#22](https://github.com/workos/workos-android/issues/22)) ([b94421e](https://github.com/workos/workos-android/commit/b94421e9a5144ad5a44877271e492cea351415af))
+* Use the standard library Instant, remove kotlinx-datetime ([#32](https://github.com/workos/workos-android/issues/32)) ([8356758](https://github.com/workos/workos-android/commit/8356758bc3cd34d3d1fd8ed1a2440eab02e5697a))
+
 ## [0.4.2](https://github.com/workos/workos-android/compare/v0.4.1...v0.4.2) (2026-11-13)
 
 

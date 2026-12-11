@@ -5,7 +5,7 @@ group = "com.workos"
 
 // release-please writes this line. The android/ build reads it for the version
 // of the two published artifacts.
-version = "0.4.2" // x-release-please-version
+version = "0.5.0" // x-release-please-version
 
 if (!project.hasProperty("release")) {
   version = "$version-SNAPSHOT"
