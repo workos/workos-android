@@ -55,6 +55,8 @@ public sealed class ProfileConnectionType(
 
     public data object GoogleOAuth : ProfileConnectionType("GoogleOAuth")
 
+    public data object AuthentikOidc : ProfileConnectionType("AuthentikOIDC")
+
     public data object GoogleOidc : ProfileConnectionType("GoogleOIDC")
 
     public data object GoogleSaml : ProfileConnectionType("GoogleSAML")
@@ -62,6 +64,10 @@ public sealed class ProfileConnectionType(
     public data object IntuitOAuth : ProfileConnectionType("IntuitOAuth")
 
     public data object JumpCloudSaml : ProfileConnectionType("JumpCloudSAML")
+
+    public data object AuthentikSaml : ProfileConnectionType("AuthentikSAML")
+
+    public data object KeycloakOidc : ProfileConnectionType("KeycloakOIDC")
 
     public data object KeycloakSaml : ProfileConnectionType("KeycloakSAML")
 
@@ -143,10 +149,13 @@ public sealed class ProfileConnectionType(
                 GitHubOAuth,
                 GitLabOAuth,
                 GoogleOAuth,
+                AuthentikOidc,
                 GoogleOidc,
                 GoogleSaml,
                 IntuitOAuth,
                 JumpCloudSaml,
+                AuthentikSaml,
+                KeycloakOidc,
                 KeycloakSaml,
                 LastPassSaml,
                 LinkedInOAuth,
@@ -198,10 +207,13 @@ public sealed class ProfileConnectionType(
                 "GitHubOAuth" -> GitHubOAuth
                 "GitLabOAuth" -> GitLabOAuth
                 "GoogleOAuth" -> GoogleOAuth
+                "AuthentikOIDC" -> AuthentikOidc
                 "GoogleOIDC" -> GoogleOidc
                 "GoogleSAML" -> GoogleSaml
                 "IntuitOAuth" -> IntuitOAuth
                 "JumpCloudSAML" -> JumpCloudSaml
+                "AuthentikSAML" -> AuthentikSaml
+                "KeycloakOIDC" -> KeycloakOidc
                 "KeycloakSAML" -> KeycloakSaml
                 "LastPassSAML" -> LastPassSaml
                 "LinkedInOAuth" -> LinkedInOAuth
