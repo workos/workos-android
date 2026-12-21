@@ -2,10 +2,13 @@
 
 ## [0.6.0](https://github.com/workos/workos-android/compare/v0.5.0...v0.6.0) (2026-12-21)
 
+* [#37](https://github.com/workos/workos-android/pull/37) feat(generated): regenerate from spec (1 change)
 
-### Features
-
-* **sso:** Add SSO API surface ([#37](https://github.com/workos/workos-android/issues/37)) ([29d9d3f](https://github.com/workos/workos-android/commit/29d9d3fc8f82e983e38986a9e7c3647c8c08438e))
+  **Features**
+  * **[sso](https://workos.com/docs/reference/sso)**:
+    * Added `AuthentikOIDC` to `ProfileConnectionType`
+    * Added `AuthentikSAML` to `ProfileConnectionType`
+    * Added `KeycloakOIDC` to `ProfileConnectionType`
 
 ## [0.5.0](https://github.com/workos/workos-android/compare/v0.4.2...v0.5.0) (2026-12-11)
 
